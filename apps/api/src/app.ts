@@ -4,6 +4,8 @@ import cors from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
 
+import routes from "./routes";
+
 const app: Application = express();
 
 // Security middleware
@@ -12,7 +14,7 @@ app.use(helmet());
 // CORS
 app.use(cors());
 
-// Request parsing
+// Body parser
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -27,5 +29,8 @@ app.get("/api/health", (_req, res) => {
     timestamp: new Date().toISOString(),
   });
 });
+
+// Central API routes
+app.use("/api", routes);
 
 export default app;
