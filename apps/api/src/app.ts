@@ -3,7 +3,7 @@ import express, { Application } from "express";
 import cors from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
-
+import errorHandler from "./middlewares/error.middleware";
 import routes from "./routes";
 
 const app: Application = express();
@@ -32,5 +32,8 @@ app.get("/api/health", (_req, res) => {
 
 // Central API routes
 app.use("/api", routes);
+
+// Global error handler
+app.use(errorHandler);
 
 export default app;

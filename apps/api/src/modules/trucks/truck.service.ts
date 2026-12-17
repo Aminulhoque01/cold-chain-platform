@@ -1,35 +1,44 @@
 
-import mongoose, { Types } from "mongoose";
-import Truck from "./truck.model";
-import {
-  CreateTruckInput,
-  UpdateTruckInput,
-} from "./truck.validation";
+import { Types } from "mongoose";
 
-// Create a new truck
+import Truck from "./truck.model";
+import { CreateTruckInput, UpdateTruckInput } from "./truck.validation";
+import { AppError } from "../../middlewares/error.middleware";
+
+// Create Truck
 const createTruck = async (payload: CreateTruckInput) => {
   const existingTruck = await Truck.findOne({
     truckNumber: payload.truckNumber,
   });
 
   if (existingTruck) {
-    throw new Error("Truck number already exists");
+    throw new AppError("Truck number already exists", 409);
   }
 
-  const truck = await Truck.create(payload);
+  try {
+    const truck = await Truck.create(payload);
+    return truck;
+  } catch (error) {
+    // Handles duplicate-key race conditions
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      error.code === 11000
+    ) {
+      throw new AppError("Truck number already exists", 409);
+    }
 
-  return truck;
+    throw error;
+  }
 };
 
-// Get all trucks with pagination and filters
-const getAllTrucks = async (
-  query: {
-    page?: number;
-    limit?: number;
-    status?: string;
-    hubId?: string;
-  }
-) => {
+// Get All Trucks
+const getAllTrucks = async (query: {
+  page?: number;
+  limit?: number;
+  status?: string;
+  hubId?: string;
+}) => {
   const page = Math.max(1, query.page || 1);
   const limit = Math.min(100, Math.max(1, query.limit || 10));
   const skip = (page - 1) * limit;
@@ -38,13 +47,8 @@ const getAllTrucks = async (
     isActive: true,
   };
 
-  if (query.status) {
-    filter.status = query.status;
-  }
-
-  if (query.hubId) {
-    filter["currentLocation.hubId"] = query.hubId;
-  }
+  if (query.status) filter.status = query.status;
+  if (query.hubId) filter["currentLocation.hubId"] = query.hubId;
 
   const [trucks, total] = await Promise.all([
     Truck.find(filter)
@@ -67,10 +71,10 @@ const getAllTrucks = async (
   };
 };
 
-// Get a single truck by ID
+// Get Truck By ID
 const getTruckById = async (id: string) => {
   if (!Types.ObjectId.isValid(id)) {
-    throw new Error("Invalid truck ID");
+    throw new AppError("Invalid truck ID", 400);
   }
 
   const truck = await Truck.findOne({
@@ -79,19 +83,19 @@ const getTruckById = async (id: string) => {
   });
 
   if (!truck) {
-    throw new Error("Truck not found");
+    throw new AppError("Truck not found", 404);
   }
 
   return truck;
 };
 
-// Update truck information
+// Update Truck
 const updateTruck = async (
   id: string,
   payload: UpdateTruckInput
 ) => {
   if (!Types.ObjectId.isValid(id)) {
-    throw new Error("Invalid truck ID");
+    throw new AppError("Invalid truck ID", 400);
   }
 
   const truck = await Truck.findOne({
@@ -100,17 +104,8 @@ const updateTruck = async (
   });
 
   if (!truck) {
-    throw new Error("Truck not found");
+    throw new AppError("Truck not found", 404);
   }
-
-  const updatedData = {
-    ...truck.toObject(),
-    ...payload,
-    temperatureRange:
-      payload.temperatureRange ?? truck.temperatureRange,
-    currentLocation:
-      payload.currentLocation ?? truck.currentLocation,
-  };
 
   const totalCapacity =
     payload.totalCapacity ?? truck.totalCapacity;
@@ -122,8 +117,9 @@ const updateTruck = async (
     payload.reservedCapacity ?? truck.reservedCapacity;
 
   if (availableCapacity + reservedCapacity > totalCapacity) {
-    throw new Error(
-      "Available and reserved capacity cannot exceed total capacity"
+    throw new AppError(
+      "Available and reserved capacity cannot exceed total capacity",
+      400
     );
   }
 
@@ -137,23 +133,20 @@ const updateTruck = async (
     });
 
     if (duplicate) {
-      throw new Error("Truck number already exists");
+      throw new AppError("Truck number already exists", 409);
     }
   }
 
-  Object.assign(updatedData, payload);
-
-  truck.set(updatedData);
-
+  truck.set(payload);
   await truck.save();
 
   return truck;
 };
 
-// Soft delete a truck
+// Soft Delete Truck
 const deleteTruck = async (id: string) => {
   if (!Types.ObjectId.isValid(id)) {
-    throw new Error("Invalid truck ID");
+    throw new AppError("Invalid truck ID", 400);
   }
 
   const truck = await Truck.findOne({
@@ -162,17 +155,17 @@ const deleteTruck = async (id: string) => {
   });
 
   if (!truck) {
-    throw new Error("Truck not found");
+    throw new AppError("Truck not found", 404);
   }
 
   if (truck.reservedCapacity > 0) {
-    throw new Error(
-      "Cannot delete a truck with reserved cargo capacity"
+    throw new AppError(
+      "Cannot delete a truck with reserved cargo capacity",
+      409
     );
   }
 
   truck.isActive = false;
-
   await truck.save();
 
   return {

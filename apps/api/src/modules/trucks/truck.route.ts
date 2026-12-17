@@ -8,6 +8,9 @@ import {
   updateTruckSchema,
 } from "./truck.validation";
 
+import TruckCapacityController from "./truck.capacity.controller";
+import { capacitySchema } from "./truck.capacity.validation";
+
 const router = Router();
 
 // Generic request body validation middleware
@@ -58,5 +61,20 @@ router.patch(
 
 // DELETE /api/trucks/:id
 router.delete("/:id", TruckController.deleteTruck);
+
+
+// POST /api/trucks/:id/reserve
+router.post(
+  "/:id/reserve",
+  validateBody(capacitySchema),
+  TruckCapacityController.reserveCapacity
+);
+
+// POST /api/trucks/:id/release
+router.post(
+  "/:id/release",
+  validateBody(capacitySchema),
+  TruckCapacityController.releaseCapacity
+);
 
 export default router;
