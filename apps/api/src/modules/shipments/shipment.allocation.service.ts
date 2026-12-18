@@ -5,9 +5,7 @@ import Truck from "../trucks/truck.model";
 import { TruckStatus } from "../trucks/truck.interface";
 
 import Shipment from "./shipment.model";
-import {
-  ShipmentStatus,
-} from "./shipment.interface";
+import { ShipmentStatus } from "./shipment.interface";
 
 class ShipmentAllocationService {
   // Find temperature-compatible trucks
@@ -52,6 +50,12 @@ class ShipmentAllocationService {
 
         if (!shipment) {
           throw new Error("Shipment not found");
+        }
+
+        // Idempotency: Return without allocating again
+        // if shipment has already been booked.
+        if (shipment.status === ShipmentStatus.BOOKED) {
+          return;
         }
 
         if (shipment.status !== ShipmentStatus.PENDING) {
