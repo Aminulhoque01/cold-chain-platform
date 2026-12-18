@@ -7,17 +7,32 @@ import { TruckStatus } from "../trucks/truck.interface";
 import Shipment from "./shipment.model";
 import { ShipmentStatus } from "./shipment.interface";
 
+import IdempotencyService from "../idempotency/idempotency.service";
+import { IdempotencyStatus } from "../idempotency/idempotency.interface";
+
+import AppError from "../../utils/AppError";
+
+interface IAllocationResult {
+  statusCode: number;
+  body: Record<string, unknown>;
+}
+
 class ShipmentAllocationService {
+  private readonly idempotencyScope = "SHIPMENT_ALLOCATE";
+
   // Find temperature-compatible trucks
   async findCompatibleTrucks(shipmentId: string) {
     const shipment = await Shipment.findById(shipmentId);
 
     if (!shipment) {
-      throw new Error("Shipment not found");
+      throw new AppError("Shipment not found", 404);
     }
 
     if (shipment.status !== ShipmentStatus.PENDING) {
-      throw new Error("Only pending shipments can be allocated");
+      throw new AppError(
+        "Only pending shipments can be allocated",
+        400
+      );
     }
 
     const { minCelsius, maxCelsius } =
@@ -38,81 +53,164 @@ class ShipmentAllocationService {
     }).sort({ availableCapacity: -1 });
   }
 
-  // Allocate shipment across multiple trucks
-  async allocateShipment(shipmentId: string) {
+  // Return the previously stored response
+  private async replayRequest(
+    key: string,
+    requestHash: string
+  ): Promise<IAllocationResult | null> {
+    const existingRecord = await IdempotencyService.findByKey(
+      key,
+      this.idempotencyScope
+    );
+
+    if (!existingRecord) {
+      return null;
+    }
+
+    if (existingRecord.requestHash !== requestHash) {
+      throw new AppError(
+        "Idempotency key has already been used with a different request",
+        409
+      );
+    }
+
+    if (existingRecord.status === IdempotencyStatus.PROCESSING) {
+      throw new AppError(
+        "Request is currently being processed",
+        409
+      );
+    }
+
+    if (
+      !existingRecord.responseStatus ||
+      !existingRecord.responseBody
+    ) {
+      throw new AppError(
+        "Stored idempotency response is unavailable",
+        500
+      );
+    }
+
+    return {
+      statusCode: existingRecord.responseStatus,
+      body: existingRecord.responseBody,
+    };
+  }
+
+  // Allocate shipment across multiple trucks with idempotency
+  async allocateShipment(
+    shipmentId: string,
+    idempotencyKey: string
+  ): Promise<IAllocationResult> {
+    if (!mongoose.Types.ObjectId.isValid(shipmentId)) {
+      throw new AppError("Invalid shipment ID", 400);
+    }
+
+    const requestHash = IdempotencyService.generateRequestHash({
+      shipmentId,
+    });
+
+    // Check for a previously completed request
+    const previousResult = await this.replayRequest(
+      idempotencyKey,
+      requestHash
+    );
+
+    if (previousResult) {
+      return previousResult;
+    }
+
     const session = await mongoose.startSession();
 
     try {
-      await session.withTransaction(async () => {
-        const shipment = await Shipment.findById(
-          shipmentId
-        ).session(session);
+      const transactionResult =
+        await session.withTransaction<IAllocationResult>(
+          async () => {
+            // Check the key again inside the transaction
+            const existingRecord =
+              await IdempotencyService.findByKey(
+                idempotencyKey,
+                this.idempotencyScope,
+                session
+              );
 
-        if (!shipment) {
-          throw new Error("Shipment not found");
-        }
+            if (existingRecord) {
+              if (existingRecord.requestHash !== requestHash) {
+                throw new AppError(
+                  "Idempotency key has already been used with a different request",
+                  409
+                );
+              }
 
-        // Idempotency: Return without allocating again
-        // if shipment has already been booked.
-        if (shipment.status === ShipmentStatus.BOOKED) {
-          return;
-        }
+              if (
+                existingRecord.status ===
+                IdempotencyStatus.COMPLETED
+              ) {
+                if (
+                  !existingRecord.responseStatus ||
+                  !existingRecord.responseBody
+                ) {
+                  throw new AppError(
+                    "Stored idempotency response is unavailable",
+                    500
+                  );
+                }
 
-        if (shipment.status !== ShipmentStatus.PENDING) {
-          throw new Error("Shipment is not available for booking");
-        }
+                return {
+                  statusCode: existingRecord.responseStatus,
+                  body: existingRecord.responseBody,
+                };
+              }
 
-        const requiredPallets = shipment.palletCount;
+              throw new AppError(
+                "Request is currently being processed",
+                409
+              );
+            }
 
-        let remainingPallets = requiredPallets;
+            const shipment = await Shipment.findById(
+              shipmentId
+            ).session(session);
 
-        const allocations: {
-          truckId: mongoose.Types.ObjectId;
-          truckNumber: string;
-          palletCount: number;
-        }[] = [];
+            if (!shipment) {
+              throw new AppError("Shipment not found", 404);
+            }
 
-        const { minCelsius, maxCelsius } =
-          shipment.requiredTemperatureRange;
+            if (shipment.status !== ShipmentStatus.PENDING) {
+              throw new AppError(
+                "Shipment is not available for booking",
+                400
+              );
+            }
 
-        // Find compatible trucks
-        const trucks = await Truck.find({
-          isActive: true,
-          status: TruckStatus.AVAILABLE,
-          availableCapacity: { $gte: 1 },
+            // Create idempotency record
+            await IdempotencyService.createProcessingRecord(
+              {
+                key: idempotencyKey,
+                scope: this.idempotencyScope,
+                resourceId: shipment._id.toString(),
+                requestHash,
+              },
+              session
+            );
 
-          "temperatureRange.minCelsius": { $lte: minCelsius },
-          "temperatureRange.maxCelsius": { $gte: maxCelsius },
+            const requiredPallets = shipment.palletCount;
+            let remainingPallets = requiredPallets;
 
-          currentTemperature: {
-            $gte: minCelsius,
-            $lte: maxCelsius,
-          },
-        })
-          .sort({ availableCapacity: -1 })
-          .session(session);
+            const allocations: {
+              truckId: mongoose.Types.ObjectId;
+              truckNumber: string;
+              palletCount: number;
+            }[] = [];
 
-        // Allocate pallets
-        for (const truck of trucks) {
-          if (remainingPallets <= 0) {
-            break;
-          }
+            const { minCelsius, maxCelsius } =
+              shipment.requiredTemperatureRange;
 
-          const palletsToAllocate = Math.min(
-            remainingPallets,
-            truck.availableCapacity
-          );
-
-          // Atomic capacity update
-          const updatedTruck = await Truck.updateOne(
-            {
-              _id: truck._id,
+            // Find compatible trucks
+            const trucks = await Truck.find({
               isActive: true,
               status: TruckStatus.AVAILABLE,
-
-              availableCapacity: {
-                $gte: palletsToAllocate,
-              },
+              availableCapacity: { $gte: 1 },
 
               "temperatureRange.minCelsius": {
                 $lte: minCelsius,
@@ -126,58 +224,163 @@ class ShipmentAllocationService {
                 $gte: minCelsius,
                 $lte: maxCelsius,
               },
-            },
-            {
-              $inc: {
-                availableCapacity: -palletsToAllocate,
-                reservedCapacity: palletsToAllocate,
+            })
+              .sort({ availableCapacity: -1 })
+              .session(session);
+
+            // Allocate pallets
+            for (const truck of trucks) {
+              if (remainingPallets <= 0) {
+                break;
+              }
+
+              const palletsToAllocate = Math.min(
+                remainingPallets,
+                truck.availableCapacity
+              );
+
+              // Atomic capacity update
+              const updatedTruck = await Truck.updateOne(
+                {
+                  _id: truck._id,
+                  isActive: true,
+                  status: TruckStatus.AVAILABLE,
+
+                  availableCapacity: {
+                    $gte: palletsToAllocate,
+                  },
+
+                  "temperatureRange.minCelsius": {
+                    $lte: minCelsius,
+                  },
+
+                  "temperatureRange.maxCelsius": {
+                    $gte: maxCelsius,
+                  },
+
+                  currentTemperature: {
+                    $gte: minCelsius,
+                    $lte: maxCelsius,
+                  },
+                },
+                {
+                  $inc: {
+                    availableCapacity: -palletsToAllocate,
+                    reservedCapacity: palletsToAllocate,
+                  },
+                },
+                { session }
+              );
+
+              if (updatedTruck.matchedCount === 0) {
+                continue;
+              }
+
+              allocations.push({
+                truckId: truck._id,
+                truckNumber: truck.truckNumber,
+                palletCount: palletsToAllocate,
+              });
+
+              remainingPallets -= palletsToAllocate;
+            }
+
+            // Rollback if capacity is insufficient
+            if (remainingPallets > 0) {
+              throw new AppError(
+                `Insufficient truck capacity. ${remainingPallets} pallets could not be allocated`,
+                400
+              );
+            }
+
+            // Update shipment
+            const updatedShipment = await Shipment.updateOne(
+              {
+                _id: shipment._id,
+                status: ShipmentStatus.PENDING,
               },
-            },
-            { session }
-          );
+              {
+                $set: {
+                  allocatedPallets: requiredPallets,
+                  allocations,
+                  status: ShipmentStatus.BOOKED,
+                },
+              },
+              { session }
+            );
 
-          if (updatedTruck.matchedCount === 0) {
-            continue;
+            if (updatedShipment.matchedCount === 0) {
+              throw new AppError(
+                "Shipment booking failed",
+                409
+              );
+            }
+
+            // Get the final updated shipment
+            const bookedShipment = await Shipment.findById(
+              shipment._id
+            ).session(session);
+
+            if (!bookedShipment) {
+              throw new AppError(
+                "Updated shipment could not be retrieved",
+                500
+              );
+            }
+
+            // Build the exact response to be stored
+            const responseBody: Record<string, unknown> = {
+              success: true,
+              message: "Shipment allocated successfully",
+              data: bookedShipment.toObject(),
+            };
+
+            // Save the exact response in the same transaction
+            await IdempotencyService.completeRequest(
+              {
+                key: idempotencyKey,
+                scope: this.idempotencyScope,
+                responseStatus: 200,
+                responseBody,
+              },
+              session
+            );
+
+            return {
+              statusCode: 200,
+              body: responseBody,
+            };
           }
-
-          allocations.push({
-            truckId: truck._id,
-            truckNumber: truck.truckNumber,
-            palletCount: palletsToAllocate,
-          });
-
-          remainingPallets -= palletsToAllocate;
-        }
-
-        // Rollback if enough capacity is unavailable
-        if (remainingPallets > 0) {
-          throw new Error(
-            `Insufficient truck capacity. ${remainingPallets} pallets could not be allocated`
-          );
-        }
-
-        // Update shipment
-        const updatedShipment = await Shipment.updateOne(
-          {
-            _id: shipment._id,
-            status: ShipmentStatus.PENDING,
-          },
-          {
-            $set: {
-              allocatedPallets: requiredPallets,
-              allocations,
-              status: ShipmentStatus.BOOKED,
-            },
-          },
-          { session }
         );
 
-        if (updatedShipment.matchedCount === 0) {
-          throw new Error("Shipment booking failed");
-        }
-      });
+      if (!transactionResult) {
+        throw new AppError(
+          "Shipment allocation transaction failed",
+          500
+        );
+      }
 
-      return await Shipment.findById(shipmentId);
+      return transactionResult;
+    } catch (error) {
+      // Handle concurrent requests using the same unique key
+      const isDuplicateKey =
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === 11000;
+
+      if (isDuplicateKey) {
+        const replayedResult = await this.replayRequest(
+          idempotencyKey,
+          requestHash
+        );
+
+        if (replayedResult) {
+          return replayedResult;
+        }
+      }
+
+      throw error;
     } finally {
       await session.endSession();
     }

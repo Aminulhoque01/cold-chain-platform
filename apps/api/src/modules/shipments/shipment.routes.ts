@@ -5,6 +5,8 @@ import { z } from "zod";
 import ShipmentController from "./shipment.controller";
 import ShipmentAllocationController from "./shipment.allocation.controller";
 
+import IdempotencyController from "../idempotency/idempotency.controller";
+
 import { createShipmentSchema } from "./shipment.validation";
 
 const router = Router();
@@ -50,9 +52,10 @@ router.get(
   ShipmentAllocationController.findCompatibleTrucks
 );
 
-// Allocate shipment
+// Allocate shipment with Idempotency-Key validation
 router.post(
   "/:id/allocate",
+  IdempotencyController.validateIdempotencyKey,
   ShipmentAllocationController.allocateShipment
 );
 

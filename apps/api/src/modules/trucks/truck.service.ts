@@ -3,7 +3,8 @@ import { Types } from "mongoose";
 
 import Truck from "./truck.model";
 import { CreateTruckInput, UpdateTruckInput } from "./truck.validation";
-import { AppError } from "../../middlewares/error.middleware";
+import AppError from "../../utils/AppError";
+ 
 
 // Create Truck
 const createTruck = async (payload: CreateTruckInput) => {

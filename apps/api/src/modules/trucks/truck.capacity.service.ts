@@ -3,7 +3,8 @@ import { Types } from "mongoose";
 
 import Truck from "./truck.model";
 import { TruckStatus } from "./truck.interface";
-import { AppError } from "../../middlewares/error.middleware";
+import AppError from "../../utils/AppError";
+ 
 
 interface IReserveCapacityPayload {
   truckId: string;

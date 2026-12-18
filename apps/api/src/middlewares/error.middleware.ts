@@ -2,23 +2,7 @@
 import { Request, Response, NextFunction } from "express";
 import mongoose from "mongoose";
 
-export class AppError extends Error {
-  public statusCode: number;
-  public errors: unknown;
-
-  constructor(
-    message: string,
-    statusCode = 500,
-    errors: unknown = null
-  ) {
-    super(message);
-
-    this.statusCode = statusCode;
-    this.errors = errors;
-
-    Error.captureStackTrace(this, this.constructor);
-  }
-}
+import AppError from "../utils/AppError";
 
 const errorHandler = (
   error: Error,
@@ -30,21 +14,32 @@ const errorHandler = (
   let message = "Internal server error";
   let errors: unknown = null;
 
+  // Custom application errors
   if (error instanceof AppError) {
     statusCode = error.statusCode;
     message = error.message;
     errors = error.errors;
-  } else if (error instanceof mongoose.Error.ValidationError) {
+  }
+
+  // MongoDB validation errors
+  else if (error instanceof mongoose.Error.ValidationError) {
     statusCode = 400;
     message = "Database validation failed";
+
     errors = Object.values(error.errors).map((item) => ({
       field: item.path,
       message: item.message,
     }));
-  } else if (error instanceof mongoose.Error.CastError) {
+  }
+
+  // MongoDB Cast errors
+  else if (error instanceof mongoose.Error.CastError) {
     statusCode = 400;
     message = `Invalid value for ${error.path}`;
-  } else if (
+  }
+
+  // Duplicate key errors
+  else if (
     error instanceof mongoose.mongo.MongoServerError &&
     error.code === 11000
   ) {

@@ -4,7 +4,6 @@ import { Request, Response, NextFunction } from "express";
 import ShipmentAllocationService from "./shipment.allocation.service";
 
 class ShipmentAllocationController {
-  // GET /api/shipments/:id/compatible-trucks
   findCompatibleTrucks = async (
     req: Request,
     res: Response,
@@ -26,23 +25,21 @@ class ShipmentAllocationController {
     }
   };
 
-  // POST /api/shipments/:id/allocate
   allocateShipment = async (
     req: Request,
     res: Response,
     next: NextFunction
   ): Promise<void> => {
     try {
-      const shipment =
+      const idempotencyKey = res.locals.idempotencyKey as string;
+
+      const result =
         await ShipmentAllocationService.allocateShipment(
-          req.params.id as string
+          req.params.id as string,
+          idempotencyKey
         );
 
-      res.status(200).json({
-        success: true,
-        message: "Shipment allocated successfully",
-        data: shipment,
-      });
+      res.status(result.statusCode).json(result.body);
     } catch (error) {
       next(error);
     }
