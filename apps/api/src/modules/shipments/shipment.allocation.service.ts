@@ -10,11 +10,20 @@ import { ShipmentStatus } from "./shipment.interface";
 import IdempotencyService from "../idempotency/idempotency.service";
 import { IdempotencyStatus } from "../idempotency/idempotency.interface";
 
+import AuditLogService from "../audit-logs/audit-log.service";
+import { AuditAction } from "../audit-logs/audit-log.interface";
+
 import AppError from "../../utils/AppError";
 
 interface IAllocationResult {
   statusCode: number;
   body: Record<string, unknown>;
+}
+
+interface ITruckAllocation {
+  truckId: mongoose.Types.ObjectId;
+  truckNumber: string;
+  palletCount: number;
 }
 
 class ShipmentAllocationService {
@@ -53,7 +62,7 @@ class ShipmentAllocationService {
     }).sort({ availableCapacity: -1 });
   }
 
-  // Return the previously stored response
+  // Replay a previously completed request
   private async replayRequest(
     key: string,
     requestHash: string
@@ -126,7 +135,7 @@ class ShipmentAllocationService {
       const transactionResult =
         await session.withTransaction<IAllocationResult>(
           async () => {
-            // Check the key again inside the transaction
+            // Check the idempotency key again inside transaction
             const existingRecord =
               await IdempotencyService.findByKey(
                 idempotencyKey,
@@ -168,6 +177,7 @@ class ShipmentAllocationService {
               );
             }
 
+            // Find shipment
             const shipment = await Shipment.findById(
               shipmentId
             ).session(session);
@@ -183,7 +193,7 @@ class ShipmentAllocationService {
               );
             }
 
-            // Create idempotency record
+            // Create idempotency processing record
             await IdempotencyService.createProcessingRecord(
               {
                 key: idempotencyKey,
@@ -197,11 +207,7 @@ class ShipmentAllocationService {
             const requiredPallets = shipment.palletCount;
             let remainingPallets = requiredPallets;
 
-            const allocations: {
-              truckId: mongoose.Types.ObjectId;
-              truckNumber: string;
-              palletCount: number;
-            }[] = [];
+            const allocations: ITruckAllocation[] = [];
 
             const { minCelsius, maxCelsius } =
               shipment.requiredTemperatureRange;
@@ -228,7 +234,7 @@ class ShipmentAllocationService {
               .sort({ availableCapacity: -1 })
               .session(session);
 
-            // Allocate pallets
+            // Allocate pallets across trucks
             for (const truck of trucks) {
               if (remainingPallets <= 0) {
                 break;
@@ -239,7 +245,7 @@ class ShipmentAllocationService {
                 truck.availableCapacity
               );
 
-              // Atomic capacity update
+              // Atomic truck capacity update
               const updatedTruck = await Truck.updateOne(
                 {
                   _id: truck._id,
@@ -316,7 +322,7 @@ class ShipmentAllocationService {
               );
             }
 
-            // Get the final updated shipment
+            // Retrieve updated shipment
             const bookedShipment = await Shipment.findById(
               shipment._id
             ).session(session);
@@ -328,12 +334,33 @@ class ShipmentAllocationService {
               );
             }
 
-            // Build the exact response to be stored
+            // Build response body
             const responseBody: Record<string, unknown> = {
               success: true,
               message: "Shipment allocated successfully",
               data: bookedShipment.toObject(),
             };
+
+            // Create audit log in the same transaction
+            await AuditLogService.createAuditLog(
+              {
+                action: AuditAction.SHIPMENT_ALLOCATED,
+                resourceType: "SHIPMENT",
+                resourceId: shipment._id.toString(),
+                actor: "SYSTEM",
+                description: `Shipment ${shipment.shipmentNumber} allocated successfully`,
+                metadata: {
+                  shipmentNumber: shipment.shipmentNumber,
+                  palletCount: requiredPallets,
+                  allocations: allocations.map((allocation) => ({
+                    truckId: allocation.truckId.toString(),
+                    truckNumber: allocation.truckNumber,
+                    palletCount: allocation.palletCount,
+                  })),
+                },
+              },
+              session
+            );
 
             // Save the exact response in the same transaction
             await IdempotencyService.completeRequest(
@@ -362,7 +389,7 @@ class ShipmentAllocationService {
 
       return transactionResult;
     } catch (error) {
-      // Handle concurrent requests using the same unique key
+      // Handle duplicate key from concurrent requests
       const isDuplicateKey =
         typeof error === "object" &&
         error !== null &&
