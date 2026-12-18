@@ -3,11 +3,12 @@ import { Router, Request, Response, NextFunction } from "express";
 import { z } from "zod";
 
 import ShipmentController from "./shipment.controller";
+import ShipmentAllocationController from "./shipment.allocation.controller";
+
 import { createShipmentSchema } from "./shipment.validation";
 
 const router = Router();
 
-// Request body validation middleware
 const validateBody = (schema: z.ZodType) => {
   return (
     req: Request,
@@ -33,17 +34,29 @@ const validateBody = (schema: z.ZodType) => {
   };
 };
 
-// POST /api/shipments
+// Create shipment
 router.post(
   "/",
   validateBody(createShipmentSchema),
   ShipmentController.createShipment
 );
 
-// GET /api/shipments
+// Get all shipments
 router.get("/", ShipmentController.getAllShipments);
 
-// GET /api/shipments/:id
+// Get compatible trucks
+router.get(
+  "/:id/compatible-trucks",
+  ShipmentAllocationController.findCompatibleTrucks
+);
+
+// Allocate shipment
+router.post(
+  "/:id/allocate",
+  ShipmentAllocationController.allocateShipment
+);
+
+// Get single shipment
 router.get("/:id", ShipmentController.getShipmentById);
 
 export default router;
