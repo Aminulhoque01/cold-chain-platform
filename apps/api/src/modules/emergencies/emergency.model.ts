@@ -1,4 +1,6 @@
 
+
+
 import mongoose, { Schema, Model } from "mongoose";
 
 import {
@@ -94,6 +96,34 @@ const emergencySchema = new Schema<IEmergency>(
     },
 
     resolutionNotes: {
+      type: String,
+      trim: true,
+      maxlength: 2000,
+      default: null,
+    },
+
+    // Physical transfer confirmation
+    physicalTransferConfirmedAt: {
+      type: Date,
+      default: null,
+    },
+
+    physicalTransferConfirmedBy: {
+      type: String,
+      trim: true,
+      minlength: 2,
+      maxlength: 100,
+      default: null,
+    },
+
+    physicalTransferReference: {
+      type: String,
+      trim: true,
+      maxlength: 150,
+      default: null,
+    },
+
+    physicalTransferNotes: {
       type: String,
       trim: true,
       maxlength: 2000,

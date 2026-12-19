@@ -76,7 +76,7 @@ class RescuePlanService {
           },
         },
         {
-          new: true,
+          returnDocument: "after",
           runValidators: true,
           session,
         }
@@ -145,7 +145,7 @@ class RescuePlanService {
           },
         },
         {
-          new: true,
+          returnDocument: "after",
           runValidators: true,
           session,
         }

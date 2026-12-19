@@ -26,7 +26,6 @@ export enum EmergencyStatus {
   CANCELLED = "CANCELLED",
 }
 
-// Affected truck allocation details
 export interface IEmergencyAffectedTruck {
   truckId: Types.ObjectId;
   truckNumber: string;
@@ -36,7 +35,6 @@ export interface IEmergencyAffectedTruck {
 export interface IEmergency extends Document {
   shipmentId: Types.ObjectId;
 
-  // One emergency can affect multiple trucks
   affectedTrucks: IEmergencyAffectedTruck[];
 
   reason: EmergencyReason;
@@ -45,9 +43,15 @@ export interface IEmergency extends Document {
   description: string;
   reportedBy: string;
 
-  resolvedAt?: Date;
-  resolutionNotes?: string;
+  resolvedAt?: Date | null;
+  resolutionNotes?: string | null;
+
+  physicalTransferConfirmedAt?: Date | null;
+  physicalTransferConfirmedBy?: string | null;
+  physicalTransferReference?: string | null;
+  physicalTransferNotes?: string | null;
 
   createdAt: Date;
   updatedAt: Date;
 }
+

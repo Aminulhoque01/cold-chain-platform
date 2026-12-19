@@ -3,12 +3,12 @@ import { Router, Request, Response, NextFunction } from "express";
 import { z } from "zod";
 
 import EmergencyController from "./emergency.controller";
+import emergencyTriageController from "./emergency.triage.controller";
 
 import {
   createEmergencySchema,
   updateEmergencySchema,
 } from "./emergency.validation";
-import emergencyTriageController from "./emergency.triage.controller";
 
 const router = Router();
 
@@ -43,21 +43,19 @@ router.post(
 );
 
 // Get all emergencies
-router.get(
-  "/",
-  EmergencyController.getAllEmergencies
-);
+router.get("/", EmergencyController.getAllEmergencies);
 
-router.get(
-  "/triage",
-  emergencyTriageController.getTriageQueue
-);
-
+// Get prioritized emergency queue
+router.get("/triage", emergencyTriageController.getTriageQueue);
 
 // Get emergency by ID
-router.get(
-  "/:id",
-  EmergencyController.getEmergencyById
+router.get("/:id", EmergencyController.getEmergencyById);
+
+// Confirm physical cargo transfer
+// Controller performs its own Zod validation.
+router.patch(
+  "/:id/confirm-transfer",
+  EmergencyController.confirmPhysicalTransfer
 );
 
 // Update emergency
@@ -66,8 +64,5 @@ router.patch(
   validateBody(updateEmergencySchema),
   EmergencyController.updateEmergency
 );
-
-
-// Get prioritized emergency queue
 
 export default router;

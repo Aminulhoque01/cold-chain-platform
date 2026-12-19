@@ -45,15 +45,54 @@ class RescuePlannerService {
     return rangeCompatible && currentTemperatureCompatible;
   }
 
-  // Check whether truck route covers shipment route
+  // Validate ordered truck route and current truck position
   private isRouteCompatible(
     routeHubIds: string[],
+    currentHubId: string,
     originHubId: string,
     destinationHubId: string
   ): boolean {
+    if (
+      !Array.isArray(routeHubIds) ||
+      routeHubIds.length === 0 ||
+      !currentHubId ||
+      !originHubId ||
+      !destinationHubId
+    ) {
+      return false;
+    }
+
+    // Find the current truck position in its route
+    const currentIndex = routeHubIds.indexOf(currentHubId);
+
+    if (currentIndex === -1) {
+      return false;
+    }
+
+    // Find the next origin occurrence from the current position
+    const originIndex = routeHubIds.indexOf(
+      originHubId,
+      currentIndex
+    );
+
+    if (originIndex === -1) {
+      return false;
+    }
+
+    // Destination must occur after the shipment origin
+    const destinationIndex = routeHubIds.indexOf(
+      destinationHubId,
+      originIndex + 1
+    );
+
+    if (destinationIndex === -1) {
+      return false;
+    }
+
+    // Truck must not have already passed the shipment origin
     return (
-      routeHubIds.includes(originHubId) &&
-      routeHubIds.includes(destinationHubId)
+      currentIndex <= originIndex &&
+      originIndex < destinationIndex
     );
   }
 
@@ -79,7 +118,7 @@ class RescuePlannerService {
       throw new AppError("Invalid emergency ID", 400);
     }
 
-    // Find emergency
+    // 1. Find emergency
     const emergency = await Emergency.findById(emergencyId);
 
     if (!emergency) {
@@ -103,23 +142,21 @@ class RescuePlannerService {
       );
     }
 
-    // Find shipment
+    // 2. Find shipment
     const shipment = await Shipment.findById(emergency.shipmentId);
 
     if (!shipment) {
       throw new AppError("Shipment not found", 404);
     }
 
-    if (
-      shipment.status !== ShipmentStatus.DISRUPTED
-    ) {
+    if (shipment.status !== ShipmentStatus.DISRUPTED) {
       throw new AppError(
         "Shipment must be DISRUPTED before rescue planning",
         400
       );
     }
 
-    // Validate affected trucks against current shipment allocations
+    // 3. Validate affected trucks against current shipment allocations
     const affectedTrucks: IRescueAffectedTruck[] =
       emergency.affectedTrucks.map((affectedTruck) => {
         const allocation = shipment.allocations.find(
@@ -149,6 +186,7 @@ class RescuePlannerService {
         };
       });
 
+    // 4. Calculate required pallets
     const requiredPallets = affectedTrucks.reduce(
       (total, truck) => total + truck.palletCount,
       0
@@ -164,26 +202,23 @@ class RescuePlannerService {
       );
     }
 
-    // Exclude affected trucks from replacement candidates
+    // 5. Exclude affected trucks from replacement candidates
     const affectedTruckIds = affectedTrucks.map(
       (truck) => truck.truckId
     );
 
-    // Find active trucks with spare capacity
+    // 6. Find active AVAILABLE trucks with spare capacity
+    // IN_TRANSIT trucks are excluded because execution requires AVAILABLE.
     const availableTrucks = await Truck.find({
       _id: { $nin: affectedTruckIds },
       isActive: true,
-      status: {
-        $in: [
-          TruckStatus.AVAILABLE,
-          TruckStatus.IN_TRANSIT,
-        ],
-      },
+      status: TruckStatus.AVAILABLE,
       availableCapacity: { $gt: 0 },
     });
 
     const candidates: ITruckCandidate[] = [];
 
+    // 7. Validate every replacement candidate
     for (const truck of availableTrucks) {
       const temperatureCompatible =
         this.isTemperatureCompatible(
@@ -198,9 +233,12 @@ class RescuePlannerService {
         continue;
       }
 
+      const currentHubId = truck.currentLocation.hubId;
+
       const routeCompatible =
         this.isRouteCompatible(
           truck.routeHubIds,
+          currentHubId,
           shipment.originHubId,
           shipment.destinationHubId
         );
@@ -212,7 +250,7 @@ class RescuePlannerService {
       const score = this.calculateScore(
         truck.availableCapacity,
         requiredPallets,
-        truck.currentLocation.hubId,
+        currentHubId,
         shipment.originHubId
       );
 
@@ -221,11 +259,11 @@ class RescuePlannerService {
         truckNumber: truck.truckNumber,
         availableCapacity: truck.availableCapacity,
         score,
-        currentHubId: truck.currentLocation.hubId,
+        currentHubId,
       });
     }
 
-    // Highest score first; use capacity as tie-breaker
+    // 8. Sort candidates by score, capacity and truck number
     candidates.sort(
       (a, b) =>
         b.score - a.score ||
@@ -233,7 +271,7 @@ class RescuePlannerService {
         a.truckNumber.localeCompare(b.truckNumber)
     );
 
-    // Build split allocation recommendation
+    // 9. Build split allocation recommendation
     let remainingPallets = requiredPallets;
 
     const assignments: IRescueAssignment[] = [];
@@ -261,7 +299,8 @@ class RescuePlannerService {
         reasons: [
           "Truck temperature range supports cargo requirements",
           "Current truck temperature is within cargo requirements",
-          "Truck route covers shipment origin and destination",
+          "Truck route visits shipment origin before destination",
+          "Truck has not passed the shipment origin",
           `Available capacity: ${candidate.availableCapacity} pallets`,
           `Current hub: ${candidate.currentHubId}`,
         ],
@@ -270,6 +309,7 @@ class RescuePlannerService {
       remainingPallets -= palletCount;
     }
 
+    // 10. Calculate allocation totals
     const allocatedPallets =
       requiredPallets - remainingPallets;
 

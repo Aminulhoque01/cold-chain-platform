@@ -4,7 +4,6 @@ import { Types } from "mongoose";
 import Truck from "./truck.model";
 import { TruckStatus } from "./truck.interface";
 import AppError from "../../utils/AppError";
- 
 
 interface IReserveCapacityPayload {
   truckId: string;
@@ -54,7 +53,7 @@ const reserveCapacity = async ({
       },
     },
     {
-      new: true,
+      returnDocument: "after",
       runValidators: true,
     }
   );
@@ -89,7 +88,7 @@ const releaseCapacity = async ({
       },
     },
     {
-      new: true,
+      returnDocument: "after",
       runValidators: true,
     }
   );

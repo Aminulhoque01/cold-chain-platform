@@ -90,8 +90,8 @@ class IdempotencyService {
           responseBody: payload.responseBody,
         },
       },
-      {
-        new: true,
+     {
+        returnDocument: "after",
         runValidators: true,
         ...(session ? { session } : {}),
       }

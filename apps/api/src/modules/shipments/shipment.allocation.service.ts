@@ -4,6 +4,8 @@ import mongoose from "mongoose";
 import Truck from "../trucks/truck.model";
 import { TruckStatus } from "../trucks/truck.interface";
 
+import TruckCapacityReservationService from "../trucks/truck-capacity-reservation.service";
+
 import Shipment from "./shipment.model";
 import { ShipmentStatus } from "./shipment.interface";
 
@@ -234,7 +236,7 @@ class ShipmentAllocationService {
               .sort({ availableCapacity: -1 })
               .session(session);
 
-            // Allocate pallets across trucks
+            // Allocate pallets across multiple trucks
             for (const truck of trucks) {
               if (remainingPallets <= 0) {
                 break;
@@ -245,7 +247,7 @@ class ShipmentAllocationService {
                 truck.availableCapacity
               );
 
-              // Atomic truck capacity update
+              // Atomically reserve truck capacity
               const updatedTruck = await Truck.updateOne(
                 {
                   _id: truck._id,
@@ -275,12 +277,24 @@ class ShipmentAllocationService {
                     reservedCapacity: palletsToAllocate,
                   },
                 },
-                { session }
+                {
+                  session,
+                  runValidators: true,
+                }
               );
 
-              if (updatedTruck.matchedCount === 0) {
+              if (updatedTruck.modifiedCount !== 1) {
                 continue;
               }
+
+              // Create shipment-owned reservation in the same transaction
+              await TruckCapacityReservationService.addReservation({
+                shipmentId: shipment._id,
+                truckId: truck._id,
+                truckNumber: truck.truckNumber,
+                quantity: palletsToAllocate,
+                session,
+              });
 
               allocations.push({
                 truckId: truck._id,

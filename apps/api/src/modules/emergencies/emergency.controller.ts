@@ -1,7 +1,13 @@
 
+ 
+
 import { Request, Response, NextFunction } from "express";
 
 import EmergencyService from "./emergency.service";
+
+import {
+  confirmPhysicalTransferSchema,
+} from "./emergency.validation";
 
 class EmergencyController {
   // Create emergency
@@ -84,6 +90,45 @@ class EmergencyController {
       next(error);
     }
   };
+
+  // Confirm physical cargo transfer
+  confirmPhysicalTransfer = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    try {
+      const validation = confirmPhysicalTransferSchema.safeParse(
+        req.body
+      );
+
+      if (!validation.success) {
+        res.status(400).json({
+          success: false,
+          message: "Validation failed",
+          errors: validation.error.issues.map((issue) => ({
+            field: issue.path.join("."),
+            message: issue.message,
+          })),
+        });
+        return;
+      }
+
+      const result = await EmergencyService.confirmPhysicalTransfer(
+        req.params.id as string,
+        validation.data
+      );
+
+      res.status(200).json({
+        success: true,
+        message: result.message,
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
 }
 
 export default new EmergencyController();
+

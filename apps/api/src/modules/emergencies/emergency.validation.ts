@@ -25,7 +25,8 @@ export const createEmergencySchema = z
             palletCount: z
               .number()
               .int("Pallet count must be an integer")
-              .positive("Pallet count must be greater than zero"),
+              .positive("Pallet count must be greater than zero")
+              .safe(),
           })
           .strict()
       )
@@ -83,6 +84,29 @@ export const updateEmergencySchema = z
     message: "At least one field is required for update",
   });
 
+// Physical transfer confirmation validation
+export const confirmPhysicalTransferSchema = z
+  .object({
+    confirmedBy: z
+      .string()
+      .trim()
+      .min(2, "Confirmed by must be at least 2 characters")
+      .max(100, "Confirmed by cannot exceed 100 characters"),
+
+    transferReference: z
+      .string()
+      .trim()
+      .min(3, "Transfer reference must be at least 3 characters")
+      .max(150, "Transfer reference cannot exceed 150 characters"),
+
+    notes: z
+      .string()
+      .trim()
+      .min(5, "Transfer notes must be at least 5 characters")
+      .max(2000, "Transfer notes cannot exceed 2000 characters"),
+  })
+  .strict();
+
 // Export inferred types
 export type CreateEmergencyInput = z.infer<
   typeof createEmergencySchema
@@ -90,4 +114,8 @@ export type CreateEmergencyInput = z.infer<
 
 export type UpdateEmergencyInput = z.infer<
   typeof updateEmergencySchema
+>;
+
+export type ConfirmPhysicalTransferInput = z.infer<
+  typeof confirmPhysicalTransferSchema
 >;
