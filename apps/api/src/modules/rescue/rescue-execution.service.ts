@@ -6,6 +6,8 @@ import Emergency from "../emergencies/emergency.model";
 import Shipment from "../shipments/shipment.model";
 import Truck from "../trucks/truck.model";
 
+import TruckCapacityReservationService from "../trucks/truck-capacity-reservation.service";
+
 import { RescuePlanStatus } from "./rescue.interface";
 import { EmergencyStatus } from "../emergencies/emergency.interface";
 import { ShipmentStatus } from "../shipments/shipment.interface";
@@ -34,14 +36,12 @@ class RescueExecutionService {
       return false;
     }
 
-    // Find current truck position
     const currentIndex = routeHubIds.indexOf(currentHubId);
 
     if (currentIndex === -1) {
       return false;
     }
 
-    // Origin must not be behind the current truck position
     const originIndex = routeHubIds.indexOf(
       originHubId,
       currentIndex
@@ -51,22 +51,22 @@ class RescueExecutionService {
       return false;
     }
 
-    // Destination must occur after origin
     const destinationIndex = routeHubIds.indexOf(
       destinationHubId,
       originIndex + 1
     );
 
-    return (
-      destinationIndex !== -1 &&
-      currentIndex <= originIndex &&
-      originIndex < destinationIndex
-    );
+    return destinationIndex !== -1;
   }
 
   // Validate positive safe integer pallet count
   private isValidPalletCount(value: number): boolean {
     return Number.isSafeInteger(value) && value > 0;
+  }
+
+  // Normalize truck number for safe comparison
+  private normalizeTruckNumber(value: string): string {
+    return value.trim().toUpperCase();
   }
 
   async executeRescuePlan(
@@ -87,6 +87,7 @@ class RescueExecutionService {
     }
 
     const actor = executedBy.trim();
+
     const session = await mongoose.startSession();
 
     try {
@@ -102,11 +103,10 @@ class RescueExecutionService {
           }
         | undefined;
 
-      // All database changes must succeed together
+      // All operations execute inside one MongoDB transaction.
       await session.withTransaction(async () => {
 
         // 2. Atomically claim the approved rescue plan.
-        // Only one execution can transition APPROVED -> EXECUTED.
         const rescuePlan = await RescuePlan.findOneAndUpdate(
           {
             _id: rescuePlanId,
@@ -138,7 +138,7 @@ class RescueExecutionService {
           );
         }
 
-        // 3. Validate rescue plan structure
+        // 3. Validate rescue plan structure.
         if (
           !Array.isArray(rescuePlan.affectedTrucks) ||
           !Array.isArray(rescuePlan.assignments) ||
@@ -157,7 +157,7 @@ class RescueExecutionService {
         let affectedPallets = 0;
         let assignedPallets = 0;
 
-        // Validate affected truck allocations
+        // Validate affected truck allocations.
         for (const affected of rescuePlan.affectedTrucks) {
           const truckId = affected.truckId.toString();
 
@@ -183,7 +183,7 @@ class RescueExecutionService {
           }
         }
 
-        // Validate replacement assignments
+        // Validate replacement assignments.
         for (const assignment of rescuePlan.assignments) {
           const truckId = assignment.truckId.toString();
 
@@ -226,7 +226,7 @@ class RescueExecutionService {
           }
         }
 
-        // Validate total pallet counts
+        // Validate total pallet counts.
         if (
           !this.isValidPalletCount(rescuePlan.requiredPallets) ||
           !this.isValidPalletCount(rescuePlan.allocatedPallets) ||
@@ -241,7 +241,7 @@ class RescueExecutionService {
           );
         }
 
-        // 4. Validate active emergency
+        // 4. Validate active emergency.
         const emergency = await Emergency.findOne({
           _id: rescuePlan.emergencyId,
           shipmentId: rescuePlan.shipmentId,
@@ -261,7 +261,7 @@ class RescueExecutionService {
           );
         }
 
-        // 5. Validate disrupted shipment
+        // 5. Validate disrupted shipment.
         const shipment = await Shipment.findOne({
           _id: rescuePlan.shipmentId,
           status: ShipmentStatus.DISRUPTED,
@@ -274,7 +274,7 @@ class RescueExecutionService {
           );
         }
 
-        // 6. Verify shipment allocation invariants
+        // 6. Verify shipment allocation invariants.
         if (
           !this.isValidPalletCount(shipment.palletCount) ||
           !this.isValidPalletCount(shipment.allocatedPallets) ||
@@ -319,7 +319,81 @@ class RescueExecutionService {
           );
         }
 
-        // 7. Validate emergency affected trucks
+        // 7. Verify Reservation Ledger against current shipment allocations.
+        const shipmentReservations =
+          await TruckCapacityReservationService.getShipmentReservations(
+            shipment._id,
+            session
+          );
+
+        const activeReservationMap = new Map<
+          string,
+          {
+            truckNumber: string;
+            reservedPallets: number;
+          }
+        >();
+
+        for (const reservation of shipmentReservations) {
+          if (
+            !Number.isSafeInteger(reservation.reservedPallets) ||
+            reservation.reservedPallets < 0
+          ) {
+            throw new AppError(
+              `Invalid reservation quantity for ${reservation.truckNumber}`,
+              409
+            );
+          }
+
+          if (reservation.reservedPallets === 0) {
+            continue;
+          }
+
+          const truckId = reservation.truckId.toString();
+
+          if (activeReservationMap.has(truckId)) {
+            throw new AppError(
+              `Duplicate reservation found for truck ${reservation.truckNumber}`,
+              409
+            );
+          }
+
+          activeReservationMap.set(truckId, {
+            truckNumber: reservation.truckNumber,
+            reservedPallets: reservation.reservedPallets,
+          });
+        }
+
+        // Every shipment allocation must have an exact matching reservation.
+        for (const allocation of shipment.allocations) {
+          const reservation = activeReservationMap.get(
+            allocation.truckId.toString()
+          );
+
+          if (
+            !reservation ||
+            reservation.reservedPallets !== allocation.palletCount ||
+            this.normalizeTruckNumber(reservation.truckNumber) !==
+              this.normalizeTruckNumber(allocation.truckNumber)
+          ) {
+            throw new AppError(
+              `Reservation Ledger does not match shipment allocation for ${allocation.truckNumber}`,
+              409
+            );
+          }
+        }
+
+        // No extra active reservation may exist outside shipment allocations.
+        if (
+          activeReservationMap.size !== shipment.allocations.length
+        ) {
+          throw new AppError(
+            "Shipment has additional reservations not present in its allocation list",
+            409
+          );
+        }
+
+        // 8. Validate emergency affected trucks.
         if (
           emergency.affectedTrucks.length !==
           rescuePlan.affectedTrucks.length
@@ -357,7 +431,8 @@ class RescueExecutionService {
           if (
             !currentAllocation ||
             currentAllocation.palletCount < affected.palletCount ||
-            currentAllocation.truckNumber !== affected.truckNumber
+            this.normalizeTruckNumber(currentAllocation.truckNumber) !==
+              this.normalizeTruckNumber(affected.truckNumber)
           ) {
             throw new AppError(
               `Shipment allocation changed: ${affected.truckNumber}`,
@@ -366,10 +441,10 @@ class RescueExecutionService {
           }
         }
 
-        // 8. Recheck route, temperature and reserve capacity atomically
+        // 9. Validate and reserve replacement truck capacity.
         for (const assignment of rescuePlan.assignments) {
 
-          // Fetch latest replacement truck state
+          // Fetch latest replacement truck state.
           const candidateTruck = await Truck.findOne({
             _id: assignment.truckId,
             truckNumber: assignment.truckNumber,
@@ -385,13 +460,13 @@ class RescueExecutionService {
           }
 
           const currentHubId =
-            candidateTruck.currentLocation?.hubId;
+            candidateTruck.currentLocation?.hubId ?? "";
 
           const routeHubIds = [
-            ...candidateTruck.routeHubIds,
+            ...(candidateTruck.routeHubIds ?? []),
           ];
 
-          // Validate the ordered route using latest database values
+          // Validate ordered route.
           const routeCompatible = this.isRouteCompatible(
             routeHubIds,
             currentHubId,
@@ -406,7 +481,7 @@ class RescueExecutionService {
             );
           }
 
-          // Recheck temperature compatibility
+          // Validate temperature compatibility.
           const temperatureCompatible =
             candidateTruck.temperatureRange.minCelsius <=
               shipment.requiredTemperatureRange.minCelsius &&
@@ -424,8 +499,7 @@ class RescueExecutionService {
             );
           }
 
-          // Atomically reserve replacement truck capacity.
-          // Exact route and hub matching prevent stale route usage.
+          // Atomically reserve aggregate truck capacity.
           const reserveResult = await Truck.updateOne(
             {
               _id: assignment.truckId,
@@ -450,10 +524,10 @@ class RescueExecutionService {
                 $lte: shipment.requiredTemperatureRange.maxCelsius,
               },
 
-              // Exact array match preserves route order
+              // Exact route array match preserves route ordering.
               routeHubIds,
 
-              // Ensure current location has not changed
+              // Verify current location has not changed.
               "currentLocation.hubId": currentHubId,
             },
             {
@@ -475,7 +549,17 @@ class RescueExecutionService {
             );
           }
 
-          // Record capacity reservation
+          // Add shipment-owned reservation.
+          // This runs in the same transaction as aggregate capacity update.
+          await TruckCapacityReservationService.addReservation({
+            shipmentId: shipment._id,
+            truckId: assignment.truckId,
+            truckNumber: assignment.truckNumber,
+            quantity: assignment.palletCount,
+            session,
+          });
+
+          // Replacement truck capacity audit.
           await AuditLogService.createAuditLog(
             {
               action: AuditAction.TRUCK_CAPACITY_RESERVED,
@@ -497,8 +581,21 @@ class RescueExecutionService {
           );
         }
 
-        // 9. Release affected truck capacity atomically
+        // 10. Release capacity owned by this shipment only.
         for (const affected of rescuePlan.affectedTrucks) {
+
+          // First release the exact shipment-owned reservation.
+          // If this reservation does not exist or is insufficient,
+          // the transaction will abort.
+          await TruckCapacityReservationService.releaseReservation({
+            shipmentId: shipment._id,
+            truckId: affected.truckId,
+            truckNumber: affected.truckNumber,
+            quantity: affected.palletCount,
+            session,
+          });
+
+          // Then update aggregate truck capacity.
           const releaseResult = await Truck.updateOne(
             {
               _id: affected.truckId,
@@ -534,11 +631,12 @@ class RescueExecutionService {
 
           if (releaseResult.modifiedCount !== 1) {
             throw new AppError(
-              `Unable to release affected truck capacity: ${affected.truckNumber}`,
+              `Unable to release aggregate truck capacity: ${affected.truckNumber}`,
               409
             );
           }
 
+          // Capacity release audit.
           await AuditLogService.createAuditLog(
             {
               action: AuditAction.TRUCK_CAPACITY_RELEASED,
@@ -546,7 +644,7 @@ class RescueExecutionService {
               resourceId: affected.truckId.toString(),
               actor,
               description:
-                "Affected truck capacity released during rescue execution",
+                "Shipment-owned truck capacity reservation released during rescue execution",
               metadata: {
                 rescuePlanId: rescuePlan._id.toString(),
                 shipmentId: shipment._id.toString(),
@@ -558,7 +656,7 @@ class RescueExecutionService {
           );
         }
 
-        // 10. Rebuild shipment allocations
+        // 11. Rebuild shipment allocations.
         const updatedAllocations = shipment.allocations.map(
           (allocation) => ({
             truckId: allocation.truckId,
@@ -567,7 +665,7 @@ class RescueExecutionService {
           })
         );
 
-        // Remove affected truck allocations
+        // Remove affected pallets from old trucks.
         for (const affected of rescuePlan.affectedTrucks) {
           const allocationIndex = updatedAllocations.findIndex(
             (allocation) =>
@@ -597,7 +695,9 @@ class RescueExecutionService {
           }
         }
 
-        // Add replacement allocations
+        // Add replacement truck allocations.
+        // Merge with an existing allocation if the same truck
+        // already carries other pallets for this shipment.
         for (const assignment of rescuePlan.assignments) {
           const existingIndex = updatedAllocations.findIndex(
             (allocation) =>
@@ -617,7 +717,7 @@ class RescueExecutionService {
           }
         }
 
-        // 11. Verify final allocation invariants
+        // 12. Verify final shipment allocation invariants.
         const finalAllocatedPallets = updatedAllocations.reduce(
           (total, allocation) => {
             if (!this.isValidPalletCount(allocation.palletCount)) {
@@ -650,10 +750,64 @@ class RescueExecutionService {
 
         shipment.allocations = updatedAllocations;
 
-        // Keep shipment DISRUPTED until physical transfer is confirmed
+        // Keep shipment DISRUPTED until physical transfer confirmation.
         await shipment.save({ session });
 
-        // 12. Keep emergency ACTION_REQUIRED
+        // 13. Verify the final ledger matches the updated shipment.
+        const finalShipmentReservations =
+          await TruckCapacityReservationService.getShipmentReservations(
+            shipment._id,
+            session
+          );
+
+        const finalReservationMap = new Map<
+          string,
+          number
+        >();
+
+        for (const reservation of finalShipmentReservations) {
+          if (reservation.reservedPallets === 0) {
+            continue;
+          }
+
+          const truckId = reservation.truckId.toString();
+
+          if (finalReservationMap.has(truckId)) {
+            throw new AppError(
+              `Duplicate final reservation for ${reservation.truckNumber}`,
+              409
+            );
+          }
+
+          finalReservationMap.set(
+            truckId,
+            reservation.reservedPallets
+          );
+        }
+
+        if (
+          finalReservationMap.size !== updatedAllocations.length
+        ) {
+          throw new AppError(
+            "Final reservation ledger count does not match shipment allocations",
+            409
+          );
+        }
+
+        for (const allocation of updatedAllocations) {
+          const reservedPallets = finalReservationMap.get(
+            allocation.truckId.toString()
+          );
+
+          if (reservedPallets !== allocation.palletCount) {
+            throw new AppError(
+              `Final reservation mismatch for ${allocation.truckNumber}`,
+              409
+            );
+          }
+        }
+
+        // 14. Keep emergency ACTION_REQUIRED.
         const emergencyUpdate = await Emergency.updateOne(
           {
             _id: emergency._id,
@@ -685,7 +839,7 @@ class RescueExecutionService {
           );
         }
 
-        // 13. Shipment reassignment audit
+        // 15. Shipment reassignment audit.
         await AuditLogService.createAuditLog(
           {
             action: AuditAction.SHIPMENT_REASSIGNED,
@@ -714,7 +868,7 @@ class RescueExecutionService {
           session
         );
 
-        // 14. Rescue execution audit
+        // 16. Rescue execution audit.
         await AuditLogService.createAuditLog(
           {
             action: AuditAction.DISPATCHER_OVERRIDE,

@@ -1,5 +1,11 @@
 
-import { Router, Request, Response, NextFunction } from "express";
+import {
+  Router,
+  Request,
+  Response,
+  NextFunction,
+} from "express";
+
 import { z } from "zod";
 
 import ShipmentController from "./shipment.controller";
@@ -9,8 +15,14 @@ import IdempotencyController from "../idempotency/idempotency.controller";
 
 import { createShipmentSchema } from "./shipment.validation";
 
+import {
+  cancelShipmentSchema,
+  deliverShipmentSchema,
+} from "./shipment.lifecycle.validation";
+
 const router = Router();
 
+// Reusable Zod validation middleware
 const validateBody = (schema: z.ZodType) => {
   return (
     req: Request,
@@ -28,6 +40,7 @@ const validateBody = (schema: z.ZodType) => {
           message: issue.message,
         })),
       });
+
       return;
     }
 
@@ -44,7 +57,10 @@ router.post(
 );
 
 // Get all shipments
-router.get("/", ShipmentController.getAllShipments);
+router.get(
+  "/",
+  ShipmentController.getAllShipments
+);
 
 // Get compatible trucks
 router.get(
@@ -59,7 +75,24 @@ router.post(
   ShipmentAllocationController.allocateShipment
 );
 
+// Cancel shipment and release its owned reservations
+router.patch(
+  "/:id/cancel",
+  validateBody(cancelShipmentSchema),
+  ShipmentController.cancelShipment
+);
+
+// Deliver shipment and release its owned reservations
+router.patch(
+  "/:id/deliver",
+  validateBody(deliverShipmentSchema),
+  ShipmentController.deliverShipment
+);
+
 // Get single shipment
-router.get("/:id", ShipmentController.getShipmentById);
+router.get(
+  "/:id",
+  ShipmentController.getShipmentById
+);
 
 export default router;

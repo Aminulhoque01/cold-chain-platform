@@ -45,8 +45,10 @@ export const createTruckSchema = z
 
     totalCapacity: z.number().int().min(1),
 
+    // New trucks must start with their full capacity available.
     availableCapacity: z.number().int().min(0),
 
+    // New trucks cannot start with existing reservations.
     reservedCapacity: z.number().int().min(0).default(0),
 
     temperatureRange: temperatureRangeSchema,
@@ -68,25 +70,21 @@ export const createTruckSchema = z
   .strict()
   .refine(
     (data) =>
-      data.availableCapacity + data.reservedCapacity <=
-      data.totalCapacity,
+      data.availableCapacity === data.totalCapacity &&
+      data.reservedCapacity === 0,
     {
       message:
-        "Available and reserved capacity cannot exceed total capacity",
+        "A new truck must start with full available capacity and zero reserved capacity",
       path: ["availableCapacity"],
     }
   );
 
 // Update truck validation
+// Capacity fields are intentionally excluded.
+// Capacity must be managed through the reservation service.
 export const updateTruckSchema = z
   .object({
     truckNumber: z.string().trim().min(2).max(30),
-
-    totalCapacity: z.number().int().min(1),
-
-    availableCapacity: z.number().int().min(0),
-
-    reservedCapacity: z.number().int().min(0),
 
     temperatureRange: temperatureRangeSchema,
 
@@ -101,7 +99,13 @@ export const updateTruckSchema = z
     isActive: z.boolean(),
   })
   .strict()
-  .partial();
+  .partial()
+  .refine(
+    (data) => Object.keys(data).length > 0,
+    {
+      message: "At least one truck field must be provided",
+    }
+  );
 
 // Export inferred TypeScript types
 export type CreateTruckInput = z.infer<
