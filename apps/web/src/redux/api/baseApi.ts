@@ -1,5 +1,8 @@
 
-import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
+import {
+  createApi,
+  fetchBaseQuery,
+} from "@reduxjs/toolkit/query/react";
 
 export const baseApi = createApi({
   reducerPath: "api",
@@ -19,5 +22,13 @@ export const baseApi = createApi({
     "AuditLogs",
   ],
 
-  endpoints: () => ({}),
+  endpoints: (builder) => ({
+    getApiHealth: builder.query<unknown, void>({
+      query: () => "/health",
+    }),
+  }),
 });
+
+export const {
+  useGetApiHealthQuery,
+} = baseApi;

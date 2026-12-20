@@ -1,25 +1,86 @@
 
+import {
+  BrowserRouter,
+  Navigate,
+  Route,
+  Routes,
+} from "react-router";
+
+import {
+  AlertTriangle,
+  ClipboardList,
+  Route as RouteIcon,
+  Truck,
+} from "lucide-react";
+
+import AppLayout from "./components/layout/AppLayout";
+import ModulePlaceholder from "./components/common/ModulePlaceholder";
+import DashboardPage from "./pages/DashboardPage";
+import ShipmentPage from "./pages/ShipmentPage";
+
 function App() {
   return (
-    <main className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
-      <div className="text-center space-y-4">
-        <h1 className="text-3xl font-bold">
-          Rajtech Cold Chain Platform
-        </h1>
+    <BrowserRouter>
+      <Routes>
+        <Route element={<AppLayout />}>
+          <Route index element={<DashboardPage />} />
 
-        <p className="text-slate-400">
-          React + TypeScript + Tailwind CSS
-        </p>
+          <Route
+            path="shipments"
+            element={<ShipmentPage />}
+          />
 
-        <div className="inline-flex rounded-lg bg-emerald-500/10 px-4 py-2 text-emerald-400">
-          Frontend Setup Successful
-        </div>
+          <Route
+            path="trucks"
+            element={
+              <ModulePlaceholder
+                title="Truck Management"
+                description="Monitor truck availability, temperature compatibility and reserved capacity."
+                icon={Truck}
+              />
+            }
+          />
 
-        <p className="text-sm text-slate-500">
-          Redux Toolkit and RTK Query configured.
-        </p>
-      </div>
-    </main>
+          <Route
+            path="emergencies"
+            element={
+              <ModulePlaceholder
+                title="Emergency Management"
+                description="Report disruptions, review emergency details and manage triage queues."
+                icon={AlertTriangle}
+              />
+            }
+          />
+
+          <Route
+            path="rescue"
+            element={
+              <ModulePlaceholder
+                title="Rescue Planner"
+                description="Generate rescue recommendations, review plans, approve and execute rescue operations."
+                icon={RouteIcon}
+              />
+            }
+          />
+
+          <Route
+            path="audit-logs"
+            element={
+              <ModulePlaceholder
+                title="Audit Logs"
+                description="Review shipment, truck, emergency and rescue operation history."
+                icon={ClipboardList}
+              />
+            }
+          />
+
+          <Route
+            path="*"
+            element={<Navigate to="/" replace />}
+          />
+        </Route>
+      </Routes>
+    </BrowserRouter>
   );
 }
 
