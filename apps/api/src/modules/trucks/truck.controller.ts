@@ -1,15 +1,22 @@
 
-import { Request, Response, NextFunction } from "express";
+import {
+  Request,
+  Response,
+  NextFunction,
+} from "express";
+
 import TruckService from "./truck.service";
 
-// Create truck
+// Create Truck
 const createTruck = async (
   req: Request,
   res: Response,
   next: NextFunction
 ): Promise<void> => {
   try {
-    const result = await TruckService.createTruck(req.body);
+    const result = await TruckService.createTruck(
+      req.body
+    );
 
     res.status(201).json({
       success: true,
@@ -21,7 +28,7 @@ const createTruck = async (
   }
 };
 
-// Get all trucks
+// Get All Trucks
 const getAllTrucks = async (
   req: Request,
   res: Response,
@@ -33,6 +40,7 @@ const getAllTrucks = async (
       limit: Number(req.query.limit) || 10,
       status: req.query.status as string | undefined,
       hubId: req.query.hubId as string | undefined,
+      search: req.query.search as string | undefined,
     });
 
     res.status(200).json({
@@ -46,7 +54,7 @@ const getAllTrucks = async (
   }
 };
 
-// Get truck by ID
+// Get Truck By ID
 const getTruckById = async (
   req: Request,
   res: Response,
@@ -67,7 +75,7 @@ const getTruckById = async (
   }
 };
 
-// Update truck
+// Update Truck
 const updateTruck = async (
   req: Request,
   res: Response,
@@ -89,7 +97,7 @@ const updateTruck = async (
   }
 };
 
-// Delete truck
+// Delete Truck
 const deleteTruck = async (
   req: Request,
   res: Response,

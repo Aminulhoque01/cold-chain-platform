@@ -7,51 +7,50 @@ import {
 } from "react-router";
 
 import {
-  AlertTriangle,
+  
   ClipboardList,
   Route as RouteIcon,
-  Truck,
 } from "lucide-react";
 
 import AppLayout from "./components/layout/AppLayout";
 import ModulePlaceholder from "./components/common/ModulePlaceholder";
+
 import DashboardPage from "./pages/DashboardPage";
 import ShipmentPage from "./pages/ShipmentPage";
+import TruckPage from "./pages/trucksPage";
+import EmergencyPage from "./pages/EmergencyPage";
+ 
 
 function App() {
   return (
     <BrowserRouter>
       <Routes>
         <Route element={<AppLayout />}>
-          <Route index element={<DashboardPage />} />
+          {/* Dashboard */}
+          <Route
+            index
+            element={<DashboardPage />}
+          />
 
+          {/* Shipments */}
           <Route
             path="shipments"
             element={<ShipmentPage />}
           />
 
+          {/* Truck Management */}
           <Route
             path="trucks"
-            element={
-              <ModulePlaceholder
-                title="Truck Management"
-                description="Monitor truck availability, temperature compatibility and reserved capacity."
-                icon={Truck}
-              />
-            }
+            element={<TruckPage />}
           />
 
+          {/* Emergency Management */}
           <Route
             path="emergencies"
-            element={
-              <ModulePlaceholder
-                title="Emergency Management"
-                description="Report disruptions, review emergency details and manage triage queues."
-                icon={AlertTriangle}
-              />
-            }
+            element={<EmergencyPage />}
           />
 
+          {/* Rescue Planner */}
           <Route
             path="rescue"
             element={
@@ -63,6 +62,7 @@ function App() {
             }
           />
 
+          {/* Audit Logs */}
           <Route
             path="audit-logs"
             element={
@@ -74,6 +74,7 @@ function App() {
             }
           />
 
+          {/* 404 */}
           <Route
             path="*"
             element={<Navigate to="/" replace />}

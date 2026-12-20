@@ -2,11 +2,19 @@
 import { Types } from "mongoose";
 
 import Truck from "./truck.model";
-import { CreateTruckInput, UpdateTruckInput } from "./truck.validation";
+import {
+  CreateTruckInput,
+  UpdateTruckInput,
+} from "./truck.validation";
 
 import TruckCapacityReservation from "./truck-capacity-reservation.model";
 
 import AppError from "../../utils/AppError";
+
+// Escape special regex characters
+const escapeRegex = (value: string): string => {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+};
 
 // Check whether a truck has active shipment-owned reservations
 const hasActiveReservations = async (
@@ -22,15 +30,20 @@ const hasActiveReservations = async (
 
 // Create Truck
 const createTruck = async (payload: CreateTruckInput) => {
+  const normalizedTruckNumber = payload.truckNumber
+    .trim()
+    .toUpperCase();
+
+  // Case-insensitive duplicate check
   const existingTruck = await Truck.findOne({
-    truckNumber: payload.truckNumber,
+    truckNumber: normalizedTruckNumber,
   });
 
   if (existingTruck) {
     throw new AppError("Truck number already exists", 409);
   }
 
-  // Defense in depth: a new truck cannot start with reservations.
+  // A new truck must start with full available capacity.
   if (
     payload.availableCapacity !== payload.totalCapacity ||
     (payload.reservedCapacity ?? 0) !== 0
@@ -41,11 +54,36 @@ const createTruck = async (payload: CreateTruckInput) => {
     );
   }
 
+  // Current hub must be included in its configured route.
+  if (
+    !payload.routeHubIds.includes(
+      payload.currentLocation.hubId
+    )
+  ) {
+    throw new AppError(
+      "Current location must exist in the truck route",
+      400
+    );
+  }
+
   try {
-    const truck = await Truck.create(payload);
+    const truck = await Truck.create({
+      ...payload,
+      truckNumber: normalizedTruckNumber,
+      currentLocation: {
+        ...payload.currentLocation,
+        hubId: payload.currentLocation.hubId
+          .trim()
+          .toUpperCase(),
+      },
+      routeHubIds: payload.routeHubIds.map((hubId) =>
+        hubId.trim().toUpperCase()
+      ),
+    });
+
     return truck;
   } catch (error) {
-    // Handles duplicate-key race conditions
+    // Handle duplicate-key race conditions.
     if (
       error instanceof Error &&
       "code" in error &&
@@ -64,9 +102,15 @@ const getAllTrucks = async (query: {
   limit?: number;
   status?: string;
   hubId?: string;
+  search?: string;
 }) => {
   const page = Math.max(1, query.page || 1);
-  const limit = Math.min(100, Math.max(1, query.limit || 10));
+
+  const limit = Math.min(
+    100,
+    Math.max(1, query.limit || 10)
+  );
+
   const skip = (page - 1) * limit;
 
   const filter: Record<string, unknown> = {
@@ -77,8 +121,28 @@ const getAllTrucks = async (query: {
     filter.status = query.status;
   }
 
-  if (query.hubId) {
-    filter["currentLocation.hubId"] = query.hubId;
+  // Exact current hub filter (case-insensitive)
+  if (query.hubId?.trim()) {
+    const hubRegex = new RegExp(
+      `^${escapeRegex(query.hubId.trim())}$`,
+      "i"
+    );
+
+    filter["currentLocation.hubId"] = hubRegex;
+  }
+
+  // General search: truck number, current hub or route hub
+  if (query.search?.trim()) {
+    const searchRegex = new RegExp(
+      escapeRegex(query.search.trim()),
+      "i"
+    );
+
+    filter.$or = [
+      { truckNumber: searchRegex },
+      { "currentLocation.hubId": searchRegex },
+      { routeHubIds: searchRegex },
+    ];
   }
 
   const [trucks, total] = await Promise.all([
@@ -138,10 +202,9 @@ const updateTruck = async (
     throw new AppError("Truck not found", 404);
   }
 
-  // Defense in depth: capacity must never be changed through
-  // the general truck update service.
   const rawPayload = payload as Record<string, unknown>;
 
+  // Capacity fields cannot be changed through this endpoint.
   const forbiddenCapacityFields = [
     "totalCapacity",
     "availableCapacity",
@@ -150,7 +213,10 @@ const updateTruck = async (
 
   const attemptedCapacityUpdate =
     forbiddenCapacityFields.some((field) =>
-      Object.prototype.hasOwnProperty.call(rawPayload, field)
+      Object.prototype.hasOwnProperty.call(
+        rawPayload,
+        field
+      )
     );
 
   if (attemptedCapacityUpdate) {
@@ -160,7 +226,6 @@ const updateTruck = async (
     );
   }
 
-  // Prevent empty updates.
   if (Object.keys(rawPayload).length === 0) {
     throw new AppError(
       "At least one truck field must be provided",
@@ -172,7 +237,7 @@ const updateTruck = async (
     truck._id as Types.ObjectId
   );
 
-  // Prevent deactivation while shipment capacity is reserved.
+  // Prevent deactivation while reservations exist.
   if (payload.isActive === false) {
     if (
       truck.reservedCapacity > 0 ||
@@ -185,59 +250,78 @@ const updateTruck = async (
     }
   }
 
-  // Prevent truck number changes while allocations refer to it.
-  if (
-    payload.truckNumber &&
-    payload.truckNumber.trim().toUpperCase() !==
-      truck.truckNumber.toUpperCase()
-  ) {
+  // Normalize truck number.
+  if (payload.truckNumber) {
+    payload.truckNumber = payload.truckNumber
+      .trim()
+      .toUpperCase();
+
     if (
-      truck.reservedCapacity > 0 ||
-      hasReservations
+      payload.truckNumber !== truck.truckNumber.toUpperCase()
     ) {
-      throw new AppError(
-        "Cannot change truck number while shipment reservations exist",
-        409
-      );
-    }
+      if (
+        truck.reservedCapacity > 0 ||
+        hasReservations
+      ) {
+        throw new AppError(
+          "Cannot change truck number while shipment reservations exist",
+          409
+        );
+      }
 
-    const duplicate = await Truck.findOne({
-      truckNumber: payload.truckNumber,
-      _id: { $ne: id },
-    });
+      const duplicate = await Truck.findOne({
+        truckNumber: payload.truckNumber,
+        _id: { $ne: id },
+      });
 
-    if (duplicate) {
-      throw new AppError("Truck number already exists", 409);
+      if (duplicate) {
+        throw new AppError(
+          "Truck number already exists",
+          409
+        );
+      }
     }
   }
 
-  // Prevent route changes while shipments are allocated.
-  if (
-    payload.routeHubIds !== undefined &&
-    truck.reservedCapacity > 0
-  ) {
+  // Normalize location and route hub IDs.
+  if (payload.currentLocation) {
+    payload.currentLocation.hubId =
+      payload.currentLocation.hubId
+        .trim()
+        .toUpperCase();
+  }
+
+  if (payload.routeHubIds) {
+    payload.routeHubIds = payload.routeHubIds.map(
+      (hubId) => hubId.trim().toUpperCase()
+    );
+  }
+
+  const effectiveRoute =
+    payload.routeHubIds ?? truck.routeHubIds;
+
+  const effectiveCurrentHub =
+    payload.currentLocation?.hubId ??
+    truck.currentLocation.hubId;
+
+  // Current hub must remain part of the route.
+  if (!effectiveRoute.includes(effectiveCurrentHub)) {
+    throw new AppError(
+      "Current location must exist in the truck route",
+      400
+    );
+  }
+
+  // Prevent route changes while reservations exist.
+  if (payload.routeHubIds !== undefined) {
     const routeChanged =
       JSON.stringify(payload.routeHubIds) !==
       JSON.stringify(truck.routeHubIds);
 
-    if (routeChanged) {
-      throw new AppError(
-        "Cannot change truck route while reserved cargo exists",
-        409
-      );
-    }
-  }
-
-  // Also protect route changes using ledger ownership.
-  if (
-    payload.routeHubIds !== undefined &&
-    hasReservations
-  ) {
-    const routeChanged =
-      JSON.stringify(payload.routeHubIds) !==
-      JSON.stringify(truck.routeHubIds);
-
-    if (routeChanged) {
+    if (
+      routeChanged &&
+      (truck.reservedCapacity > 0 || hasReservations)
+    ) {
       throw new AppError(
         "Cannot change truck route while shipment reservations exist",
         409
@@ -246,9 +330,7 @@ const updateTruck = async (
   }
 
   // Prevent changing temperature capability while cargo is reserved.
-  if (
-    payload.temperatureRange !== undefined
-  ) {
+  if (payload.temperatureRange !== undefined) {
     const temperatureRangeChanged =
       payload.temperatureRange.minCelsius !==
         truck.temperatureRange.minCelsius ||
@@ -266,27 +348,7 @@ const updateTruck = async (
     }
   }
 
-  // Current hub must remain part of the configured route.
-  if (
-    payload.currentLocation !== undefined
-  ) {
-    const effectiveRoute =
-      payload.routeHubIds ?? truck.routeHubIds;
-
-    if (
-      !effectiveRoute.includes(
-        payload.currentLocation.hubId
-      )
-    ) {
-      throw new AppError(
-        "Current location must exist in the truck route",
-        400
-      );
-    }
-  }
-
-  // Sensor temperature updates remain allowed.
-  // Operational status updates also remain available.
+  // Apply update and validate through Mongoose.
   truck.set(payload);
 
   await truck.save();
