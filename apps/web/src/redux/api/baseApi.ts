@@ -10,7 +10,7 @@ export const baseApi = createApi({
   baseQuery: fetchBaseQuery({
     baseUrl:
       import.meta.env.VITE_API_BASE_URL ??
-      "http://localhost:5000/api",
+      "https://cold-chain-platform-eta.vercel.app/api",
   }),
 
   tagTypes: [
