@@ -1,4 +1,4 @@
- 
+import { baseApi } from "./baseApi";
 
 import type {
   ApiResponse,
@@ -8,32 +8,62 @@ import type {
   DeliverShipmentRequest,
   Shipment,
   ShipmentLifecycleResult,
+  GetShipmentsParams,
+  ShipmentListResult,
+  PaginatedShipmentApiResponse,
 } from "../types/shipment.types";
-import { baseApi } from "./baseApi";
 
 export const shipmentApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
-    // GET: All shipments
-    getShipments: builder.query<Shipment[], void>({
-      query: () => "/shipments",
+    // =========================================
+    // GET: Shipments with Pagination and Filters
+    // =========================================
+
+    getShipments: builder.query<
+      ShipmentListResult,
+      GetShipmentsParams | void
+    >({
+      query: (params) => ({
+        url: "/shipments",
+        method: "GET",
+        params: {
+          page: 1,
+          limit: 10,
+          ...(params ?? {}),
+        },
+      }),
 
       transformResponse: (
-        response: ApiResponse<Shipment[]>
-      ) => response.data,
+        response: PaginatedShipmentApiResponse
+      ): ShipmentListResult => ({
+        shipments: response.data,
+        pagination: response.pagination,
+      }),
 
       providesTags: (result) =>
         result
           ? [
-              ...result.map((shipment) => ({
+              ...result.shipments.map((shipment) => ({
                 type: "Shipments" as const,
                 id: shipment._id,
               })),
-              { type: "Shipments" as const, id: "LIST" },
+              {
+                type: "Shipments" as const,
+                id: "LIST",
+              },
             ]
-          : [{ type: "Shipments" as const, id: "LIST" }],
+          : [
+              {
+                type: "Shipments" as const,
+                id: "LIST",
+              },
+            ],
     }),
 
-    // GET: Single shipment
+    // =========================================
+    // GET: Single Shipment
+    // =========================================
+
     getShipmentById: builder.query<Shipment, string>({
       query: (id) => `/shipments/${id}`,
 
@@ -42,11 +72,17 @@ export const shipmentApi = baseApi.injectEndpoints({
       ) => response.data,
 
       providesTags: (_result, _error, id) => [
-        { type: "Shipments", id },
+        {
+          type: "Shipments",
+          id,
+        },
       ],
     }),
 
-    // POST: Create shipment
+    // =========================================
+    // POST: Create Shipment
+    // =========================================
+
     createShipment: builder.mutation<
       Shipment,
       CreateShipmentRequest
@@ -62,12 +98,18 @@ export const shipmentApi = baseApi.injectEndpoints({
       ) => response.data,
 
       invalidatesTags: [
-        { type: "Shipments", id: "LIST" },
+        {
+          type: "Shipments",
+          id: "LIST",
+        },
         "Dashboard",
       ],
     }),
 
-    // GET: Compatible trucks
+    // =========================================
+    // GET: Compatible Trucks
+    // =========================================
+
     getCompatibleTrucks: builder.query<
       CompatibleTruck[],
       string
@@ -82,8 +124,10 @@ export const shipmentApi = baseApi.injectEndpoints({
       providesTags: ["Trucks"],
     }),
 
-    // POST: Allocate shipment
-    // Backend automatically distributes pallets across trucks.
+    // =========================================
+    // POST: Allocate Shipment
+    // =========================================
+
     allocateShipment: builder.mutation<
       Shipment,
       {
@@ -105,14 +149,23 @@ export const shipmentApi = baseApi.injectEndpoints({
       ) => response.data,
 
       invalidatesTags: (_result, _error, arg) => [
-        { type: "Shipments", id: arg.shipmentId },
-        { type: "Shipments", id: "LIST" },
+        {
+          type: "Shipments",
+          id: arg.shipmentId,
+        },
+        {
+          type: "Shipments",
+          id: "LIST",
+        },
         "Trucks",
         "Dashboard",
       ],
     }),
 
-    // PATCH: Cancel shipment
+    // =========================================
+    // PATCH: Cancel Shipment
+    // =========================================
+
     cancelShipment: builder.mutation<
       ShipmentLifecycleResult,
       CancelShipmentRequest
@@ -128,14 +181,23 @@ export const shipmentApi = baseApi.injectEndpoints({
       ) => response.data,
 
       invalidatesTags: (_result, _error, arg) => [
-        { type: "Shipments", id: arg.shipmentId },
-        { type: "Shipments", id: "LIST" },
+        {
+          type: "Shipments",
+          id: arg.shipmentId,
+        },
+        {
+          type: "Shipments",
+          id: "LIST",
+        },
         "Trucks",
         "Dashboard",
       ],
     }),
 
-    // PATCH: Deliver shipment
+    // =========================================
+    // PATCH: Deliver Shipment
+    // =========================================
+
     deliverShipment: builder.mutation<
       ShipmentLifecycleResult,
       DeliverShipmentRequest
@@ -151,8 +213,14 @@ export const shipmentApi = baseApi.injectEndpoints({
       ) => response.data,
 
       invalidatesTags: (_result, _error, arg) => [
-        { type: "Shipments", id: arg.shipmentId },
-        { type: "Shipments", id: "LIST" },
+        {
+          type: "Shipments",
+          id: arg.shipmentId,
+        },
+        {
+          type: "Shipments",
+          id: "LIST",
+        },
         "Trucks",
         "Dashboard",
       ],

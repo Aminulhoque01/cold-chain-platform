@@ -47,6 +47,10 @@ export interface Shipment {
   updatedAt?: string;
 }
 
+// =========================================
+// TRUCK TYPES
+// =========================================
+
 export type TruckStatus =
   | "AVAILABLE"
   | "IN_TRANSIT"
@@ -73,6 +77,10 @@ export interface CompatibleTruck {
 
   routeHubIds: string[];
 }
+
+// =========================================
+// REQUEST TYPES
+// =========================================
 
 export interface CreateShipmentRequest {
   shipmentNumber: string;
@@ -102,6 +110,55 @@ export interface DeliverShipmentRequest {
   notes?: string;
 }
 
+// =========================================
+// SHIPMENT LIST FILTER PARAMETERS
+// =========================================
+
+export interface GetShipmentsParams {
+  page?: number;
+  limit?: number;
+  search?: string;
+  status?: ShipmentStatus;
+  priority?: ShipmentPriority;
+}
+
+// =========================================
+// PAGINATION
+// =========================================
+
+export interface ShipmentPagination {
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  hasNextPage: boolean;
+  hasPrevPage: boolean;
+}
+
+// =========================================
+// PAGINATED SHIPMENT RESULT
+// =========================================
+
+export interface ShipmentListResult {
+  shipments: Shipment[];
+  pagination: ShipmentPagination;
+}
+
+// =========================================
+// PAGINATED API RESPONSE
+// =========================================
+
+export interface PaginatedShipmentApiResponse {
+  success: boolean;
+  message: string;
+  data: Shipment[];
+  pagination: ShipmentPagination;
+}
+
+// =========================================
+// LIFECYCLE TYPES
+// =========================================
+
 export interface ShipmentLifecycleResult {
   shipment: Shipment;
 
@@ -113,6 +170,10 @@ export interface ShipmentLifecycleResult {
 
   message: string;
 }
+
+// =========================================
+// STANDARD API RESPONSE
+// =========================================
 
 export interface ApiResponse<T> {
   success: boolean;

@@ -52,6 +52,8 @@ interface CreateTemperatureReadingModalProps {
 // CONSTANTS
 // =========================================
 
+const SHIPMENT_LIMIT = 100;
+
 const fieldClass =
   "mt-2 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm text-slate-800 outline-none transition focus:border-cyan-500 focus:ring-4 focus:ring-cyan-500/10 disabled:cursor-not-allowed disabled:bg-slate-50";
 
@@ -71,11 +73,21 @@ export default function CreateTemperatureReadingModal({
   // =========================================
 
   const {
-    data: shipments = [],
+    data: shipmentData,
     isLoading: isLoadingShipments,
+    isFetching: isFetchingShipments,
     isError: isShipmentError,
     error: shipmentError,
-  } = useGetShipmentsQuery();
+  } = useGetShipmentsQuery({
+    page: 1,
+    limit: SHIPMENT_LIMIT,
+  });
+
+  // IMPORTANT:
+  // Shipment API now returns ShipmentListResult.
+  // Actual shipment array is inside shipmentData.shipments.
+
+  const shipments = shipmentData?.shipments ?? [];
 
   // =========================================
   // CREATE READING MUTATION
@@ -178,7 +190,9 @@ export default function CreateTemperatureReadingModal({
     Number.isFinite(parsedTemperature);
 
   const temperaturePreview =
-    selectedShipment && isValidTemperature
+    selectedShipment &&
+    isValidTemperature &&
+    parsedTemperature !== null
       ? calculateTemperatureDeviation(
           parsedTemperature,
           selectedShipment.requiredTemperatureRange.minCelsius,
@@ -292,7 +306,6 @@ export default function CreateTemperatureReadingModal({
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto p-3 sm:p-6">
-
       {/* BACKDROP */}
 
       <button
@@ -311,13 +324,11 @@ export default function CreateTemperatureReadingModal({
         aria-labelledby="temperature-modal-title"
         className="relative my-auto w-full max-w-2xl overflow-hidden rounded-[22px] border border-slate-200 bg-white shadow-2xl"
       >
-
         {/* =====================================
             HEADER
         ===================================== */}
 
         <div className="flex items-center justify-between border-b border-slate-100 px-6 py-5">
-
           <div className="flex items-center gap-3">
             <div className="rounded-xl bg-cyan-50 p-3 text-cyan-700">
               <Thermometer size={22} />
@@ -346,7 +357,6 @@ export default function CreateTemperatureReadingModal({
           >
             <X size={19} />
           </button>
-
         </div>
 
         {/* =====================================
@@ -354,7 +364,6 @@ export default function CreateTemperatureReadingModal({
         ===================================== */}
 
         <div className="custom-scrollbar max-h-[68vh] space-y-6 overflow-y-auto px-6 py-6">
-
           {/* ERROR MESSAGE */}
 
           {submissionError && (
@@ -394,7 +403,6 @@ export default function CreateTemperatureReadingModal({
 
           {generatedResult ? (
             <div className="space-y-5">
-
               {/* SUCCESS STATUS */}
 
               <div
@@ -405,7 +413,6 @@ export default function CreateTemperatureReadingModal({
                 }`}
               >
                 <div className="flex items-start gap-3">
-
                   {generatedResult.temperatureStatus === "NORMAL" ? (
                     <CheckCircle2
                       size={25}
@@ -429,14 +436,12 @@ export default function CreateTemperatureReadingModal({
                       {generatedResult.message}
                     </p>
                   </div>
-
                 </div>
               </div>
 
               {/* READING SUMMARY */}
 
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-
                 <div className="rounded-xl border border-slate-200 p-4">
                   <p className="text-[10px] font-semibold uppercase text-slate-400">
                     Temperature
@@ -474,14 +479,12 @@ export default function CreateTemperatureReadingModal({
                     {generatedResult.reading.source}
                   </p>
                 </div>
-
               </div>
 
               {/* ALERT RESULT */}
 
               {generatedResult.alert && (
                 <div className="rounded-2xl border border-red-200 bg-red-50/50 p-5">
-
                   <div className="flex items-center gap-2">
                     <AlertTriangle
                       size={19}
@@ -516,7 +519,6 @@ export default function CreateTemperatureReadingModal({
                       {generatedResult.alert.status}
                     </span>
                   </div>
-
                 </div>
               )}
 
@@ -524,7 +526,6 @@ export default function CreateTemperatureReadingModal({
 
               {generatedResult.emergency && (
                 <div className="rounded-2xl border border-amber-200 bg-amber-50/50 p-5">
-
                   <div className="flex items-center gap-2">
                     <AlertCircle
                       size={19}
@@ -537,7 +538,6 @@ export default function CreateTemperatureReadingModal({
                   </div>
 
                   <div className="mt-3 space-y-2">
-
                     <div className="flex items-center justify-between gap-3">
                       <span className="text-xs text-amber-800">
                         Reason
@@ -569,7 +569,6 @@ export default function CreateTemperatureReadingModal({
                           : "Existing active emergency"}
                       </span>
                     </div>
-
                   </div>
                 </div>
               )}
@@ -594,10 +593,8 @@ export default function CreateTemperatureReadingModal({
                   {generatedResult.reading._id}
                 </p>
               </div>
-
             </div>
           ) : (
-
             /* =====================================
                READING FORM
             ===================================== */
@@ -607,7 +604,6 @@ export default function CreateTemperatureReadingModal({
               onSubmit={handleSubmit}
               className="space-y-6"
             >
-
               {/* SHIPMENT SELECTION */}
 
               <section>
@@ -631,11 +627,16 @@ export default function CreateTemperatureReadingModal({
                     onChange={(event) =>
                       handleShipmentChange(event.target.value)
                     }
-                    disabled={isLoadingShipments || isSubmitting}
+                    disabled={
+                      isLoadingShipments ||
+                      isFetchingShipments ||
+                      isShipmentError ||
+                      isSubmitting
+                    }
                     className={fieldClass}
                   >
                     <option value="">
-                      {isLoadingShipments
+                      {isLoadingShipments || isFetchingShipments
                         ? "Loading shipments..."
                         : "Select an eligible shipment"}
                     </option>
@@ -654,6 +655,7 @@ export default function CreateTemperatureReadingModal({
                 </label>
 
                 {!isLoadingShipments &&
+                  !isFetchingShipments &&
                   !isShipmentError &&
                   eligibleShipments.length === 0 && (
                     <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
@@ -667,13 +669,20 @@ export default function CreateTemperatureReadingModal({
                       </p>
                     </div>
                   )}
+
+                {shipmentData &&
+                  shipmentData.pagination.total > SHIPMENT_LIMIT && (
+                    <p className="mt-2 text-[10px] leading-5 text-slate-400">
+                      Showing the first {SHIPMENT_LIMIT} shipments.
+                      Only shipments in this list can currently be selected.
+                    </p>
+                  )}
               </section>
 
               {/* SELECTED SHIPMENT INFO */}
 
               {selectedShipment && (
                 <section className="rounded-2xl border border-slate-200 p-5">
-
                   <div className="flex items-center gap-2">
                     <Snowflake
                       size={18}
@@ -686,7 +695,6 @@ export default function CreateTemperatureReadingModal({
                   </div>
 
                   <div className="mt-4 grid grid-cols-2 gap-4">
-
                     <div>
                       <p className="text-[10px] font-semibold uppercase text-slate-400">
                         Shipment Number
@@ -729,9 +737,7 @@ export default function CreateTemperatureReadingModal({
                         {selectedShipment.status}
                       </p>
                     </div>
-
                   </div>
-
                 </section>
               )}
 
@@ -786,7 +792,6 @@ export default function CreateTemperatureReadingModal({
                 {selectedAllocation && (
                   <div className="mt-3 rounded-xl border border-cyan-100 bg-cyan-50/60 p-4">
                     <div className="flex items-center justify-between gap-3">
-
                       <div>
                         <p className="text-xs font-semibold text-cyan-900">
                           Selected Truck
@@ -806,11 +811,9 @@ export default function CreateTemperatureReadingModal({
                           {selectedAllocation.palletCount}
                         </p>
                       </div>
-
                     </div>
                   </div>
                 )}
-
               </section>
 
               {/* TEMPERATURE INPUT */}
@@ -856,7 +859,6 @@ export default function CreateTemperatureReadingModal({
                         : "border-red-200 bg-red-50"
                     }`}
                   >
-
                     <div className="flex items-center justify-between gap-3">
                       <div>
                         <p className="text-xs font-semibold text-slate-700">
@@ -873,23 +875,25 @@ export default function CreateTemperatureReadingModal({
                         </p>
                       </div>
 
-                      <span
-                        className={`rounded-full px-3 py-1 text-xs font-bold ${getTemperatureConditionStyle(
-                          previewCondition!
-                        )}`}
-                      >
-                        {getTemperatureConditionLabel(
-                          previewCondition!
-                        )}
-                      </span>
+                      {previewCondition && (
+                        <span
+                          className={`rounded-full px-3 py-1 text-xs font-bold ${getTemperatureConditionStyle(
+                            previewCondition
+                          )}`}
+                        >
+                          {getTemperatureConditionLabel(
+                            previewCondition
+                          )}
+                        </span>
+                      )}
                     </div>
 
                     {temperaturePreview.deviation > 0 && (
                       <p className="mt-3 text-xs font-semibold text-red-700">
-                        Deviation: {temperaturePreview.deviation.toFixed(2)}°C
+                        Deviation:{" "}
+                        {temperaturePreview.deviation.toFixed(2)}°C
                       </p>
                     )}
-
                   </div>
                 )}
               </section>
@@ -984,7 +988,6 @@ export default function CreateTemperatureReadingModal({
                   alert and processes an eligible emergency.
                 </p>
               </div>
-
             </form>
           )}
         </div>
@@ -994,7 +997,6 @@ export default function CreateTemperatureReadingModal({
         ===================================== */}
 
         <div className="flex flex-col-reverse gap-3 border-t border-slate-100 bg-slate-50/70 px-6 py-5 sm:flex-row sm:justify-end">
-
           {generatedResult ? (
             <>
               <button
@@ -1031,6 +1033,8 @@ export default function CreateTemperatureReadingModal({
                 disabled={
                   isSubmitting ||
                   isLoadingShipments ||
+                  isFetchingShipments ||
+                  isShipmentError ||
                   !selectedShipment ||
                   !selectedAllocation ||
                   !isValidTemperature ||
@@ -1056,9 +1060,7 @@ export default function CreateTemperatureReadingModal({
               </button>
             </>
           )}
-
         </div>
-
       </div>
     </div>
   );

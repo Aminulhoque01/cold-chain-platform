@@ -6,6 +6,7 @@ import auditLogRouter from "../modules/audit-logs/audit-log.routes";
 import emergencyRouter from "../modules/emergencies/emergency.routes";
 import rescueRouter from "../modules/rescue/rescue.routes";
 import temperatureRouter from "../modules/temperature/temperature.routes";
+import dashboardRoutes from "../modules/dashboard/dashboard.routes";
 
 const router = Router();
 
@@ -26,5 +27,8 @@ router.use("/rescue", rescueRouter);
 
 // Temperature Monitoring module routes
 router.use("/temperature", temperatureRouter);
+
+
+router.use("/dashboard", dashboardRoutes);
 
 export default router;
