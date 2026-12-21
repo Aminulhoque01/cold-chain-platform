@@ -9,7 +9,7 @@ import {
 import {
   
   ClipboardList,
-  Route as RouteIcon,
+   
 } from "lucide-react";
 
 import AppLayout from "./components/layout/AppLayout";
@@ -19,6 +19,7 @@ import DashboardPage from "./pages/DashboardPage";
 import ShipmentPage from "./pages/ShipmentPage";
 import TruckPage from "./pages/trucksPage";
 import EmergencyPage from "./pages/EmergencyPage";
+import RescuePage from "./pages/RescuePage";
  
 
 function App() {
@@ -37,28 +38,25 @@ function App() {
             path="shipments"
             element={<ShipmentPage />}
           />
-
+           {/* Emergency Management */}
+          <Route
+            path="emergencies"
+            element={<EmergencyPage />}
+          />
+          
           {/* Truck Management */}
           <Route
             path="trucks"
             element={<TruckPage />}
           />
 
-          {/* Emergency Management */}
-          <Route
-            path="emergencies"
-            element={<EmergencyPage />}
-          />
+         
 
           {/* Rescue Planner */}
           <Route
             path="rescue"
             element={
-              <ModulePlaceholder
-                title="Rescue Planner"
-                description="Generate rescue recommendations, review plans, approve and execute rescue operations."
-                icon={RouteIcon}
-              />
+             <RescuePage />
             }
           />
 
