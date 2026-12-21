@@ -10,6 +10,7 @@ import {
   Package,
   Route,
   Snowflake,
+  Thermometer,
   Truck,
   X,
 } from "lucide-react";
@@ -47,6 +48,7 @@ const navigationGroups: {
       },
     ],
   },
+
   {
     title: "Operations",
     items: [
@@ -72,9 +74,15 @@ const navigationGroups: {
       },
     ],
   },
+
   {
     title: "Monitoring",
     items: [
+      {
+        label: "Temperature Monitoring",
+        path: "/temperature",
+        icon: Thermometer,
+      },
       {
         label: "Audit Logs",
         path: "/audit-logs",

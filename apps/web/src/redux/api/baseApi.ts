@@ -20,6 +20,10 @@ export const baseApi = createApi({
     "Emergencies",
     "RescuePlans",
     "AuditLogs",
+
+    // Temperature Monitoring
+    "TemperatureReadings",
+    "TemperatureAlerts",
   ],
 
   endpoints: (builder) => ({
