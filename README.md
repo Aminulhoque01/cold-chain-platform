@@ -109,7 +109,7 @@ Docker Compose starts the following services:
 
 The frontend sends API requests to the relative `/api` path. Nginx forwards those requests to the backend service inside the Docker network.
 
-MongoDB data is stored in the named Docker volume `mongo_data), so it remains available when containers are stopped and started again. Removing the volume with `docker compose down -v` permanently removes that local Docker database data.
+MongoDB data is stored in the named Docker volume `mongo_data`, so it remains available when containers are stopped and started again. Removing the volume with `docker compose down -v` permanently removes that local Docker database data.
 
 ## AI-assisted development
 
