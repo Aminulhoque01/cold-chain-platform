@@ -14,7 +14,7 @@ The transcript is split into three consecutive Markdown files so the full text c
 
 - **AI coding agent:** ChatGPT (OpenAI).
 - **Source:** ChatGPT account data export ZIP supplied by the user.
-- The visible user and assistant message bodies in the transcript parts are copied verbatim from the export; conversation titles, IDs, timestamps, and role headings are retained for traceability.
+- Project-related visible user and assistant message bodies are copied verbatim from the export. Four opening personal messages in Part 1 were redacted at the user's request; this redaction is marked in the transcript. Conversation titles, IDs, timestamps, and role headings are retained for traceability.
 - Non-visible internal message types are excluded. Image attachment bytes are not embedded; the transcript notes the related attachment metadata/pointers.
 - The export was generated on 2026-12-22, so conversations after that export cutoff are not included.
 
