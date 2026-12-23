@@ -117,7 +117,8 @@ The following AI tool was used during development:
 
 - **ChatGPT (OpenAI):** assistance with architecture planning, implementation guidance, code generation, debugging, refactoring, and technical documentation.
 
-  - **Supporting project reference:** [Cold Chain Platform ChatGPT Project](https://chatgpt.com/g/g-p-6b2a06db08b08191aaf2cf966f56c1b1-cold-chain-platfrom/project) (shared project; access requires a signed-in ChatGPT account). This link is supplementary context and does not replace the original, unmodified `git-log.md` required by the assignment.
+  - **Development conversation transcript:** start at [`git-log.md`](./git-log.md), which links to the complete transcript in three consecutive parts: [Part 1](./git-log-part-01.md), [Part 2](./git-log-part-02.md), and [Part 3](./git-log-part-03.md). The visible message bodies are transcribed verbatim from the ChatGPT data export; the index and transcript metadata are added for navigation and provenance.
+  - **Supporting project reference:** [Cold Chain Platform ChatGPT Project](https://chatgpt.com/g/g-p-6b2a06db08b08191aaf2cf966f56c1b1-cold-chain-platfrom/project) (shared project; access requires a signed-in ChatGPT account).
 
 ## Notes
 
